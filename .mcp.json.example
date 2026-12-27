@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "memorylite": {
+      "command": "memorylite",
+      "args": ["serve"]
+    }
+  }
+}

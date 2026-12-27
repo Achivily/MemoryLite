@@ -13,91 +13,78 @@
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%3E%3D22.16-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.16"/></a>
   <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/TypeScript-Strict%20ESM-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/></a>
   <a href="docs/BENCHMARKS.md"><img src="https://img.shields.io/badge/%E4%B8%8A%E4%B8%8B%E6%96%87%E8%8A%82%E7%9C%81-98%25-10b981?style=flat-square" alt="上下文节省 98%"/></a>
-  <a href="#它具体帮你做什么"><img src="https://img.shields.io/badge/%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-SQLite-0ea5e9?style=flat-square&logo=sqlite&logoColor=white" alt="本地 SQLite"/></a>
+  <a href="#为什么用-memorylite"><img src="https://img.shields.io/badge/%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-SQLite-0ea5e9?style=flat-square&logo=sqlite&logoColor=white" alt="本地 SQLite"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License"/></a>
 </p>
 
 <p>
   <a href="README.md">English</a> ·
   <strong>简体中文</strong> ·
-  <a href="#30-秒装好就能用">快速上手</a> ·
-  <a href="#实测数据">实测数据</a> ·
-  <a href="docs/ARCHITECTURE.md">技术细节</a>
+  <a href="#一键安装">一键安装</a> ·
+  <a href="#支持哪些-agent">支持的 Agent</a> ·
+  <a href="#一键接入mcpjson">.mcp.json</a> ·
+  <a href="#实测数据">实测数据</a>
+</p>
+
+<h3>把 MCP 上下文占用压掉 98%，同时给你的 AI 编程工具加上自动本地记忆。</h3>
+
+<p>
+  <img src="./assets/demo.gif" alt="MemoryLite 前后上下文占用动态对比 — 从 66,430 tokens 降至 1,439 tokens（节省 97.8%）" width="840"/>
 </p>
 
 </div>
 
 ---
 
-当你给 Claude Code、Cursor、Windsurf 或 Codex 接上五六个 MCP 工具后，很快就会遇到两个头疼的问题：
+## 一键安装
 
-1. **还没开始干活，上下文窗口就已经被吃掉一大半。** 150 个工具的参数说明一加载就要占掉约 4.6 万 tokens；中间查一次报错日志或数据库，又塞进来 2 万 tokens。
-2. **一换新窗口，AI 立马失忆。** 昨天刚定好的代码规范、踩了半天修好的坑，隔天或者触发一次上下文压缩，AI 又忘得一干二净，只能重新讲一遍。
+唯一前提：**Node.js 22.16+**（直接用 Node 自带的 SQLite + FTS5，无需 Docker、无需云账号、无需 C++ 编译）。
 
-**MemoryLite 安安静静地待在你的 AI 编程工具和所有 MCP 服务中间。** 全部数据只存在你电脑里的一个 SQLite 文件里——不用 Docker、不用注册云账号、装包也不编译任何 C++ 扩展。
+```bash
+curl -fsSL https://raw.githubusercontent.com/Achivily/MemoryLite/main/scripts/install.sh | bash
+```
 
-<div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/workflow-zh-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="./assets/workflow-zh-light.svg">
-  <img alt="使用 MemoryLite 前后对比" src="./assets/workflow-zh-dark.svg" width="840">
-</picture>
-</div>
+装完后 10 秒接管现有 MCP 配置：
 
----
+```bash
+memorylite init            # 生成本地配置与 SQLite 数据库
+memorylite import --apply  # 自动扫描并接管现有 MCP 服务（自动备份原文件）
+memorylite sync            # 提前缓存工具清单，之后按需唤醒
+```
 
-## 它具体帮你做什么
-
-- **工具平时收进抽屉，用哪个拿哪个。** 不管你挂了多少个 MCP 服务，AI 面前永远只有 6 个极轻的入口（总共约 939 tokens）。需要什么能力，现搜现查参数。
-- **用到才启动，闲着自动关。** 工具清单提前缓存在本地，启动瞬间几乎 0 耗时；真正调某个服务时才拉起进程，闲置几分钟后自动关掉省内存。
-- **长日志自动拦住，不撑爆对话窗口。** 遇到几十 KB 的构建日志或查询结果，MemoryLite 会把原文存进本地库，只给 AI 看精简预览（开头、结尾、报错行）和一个编号，想看细节随时按关键词精准捞出。
-- **干活顺手记，遇到老问题主动提醒。** 调工具踩的坑、项目里的关键决定都会自动按项目和分支存好，并关联到对应文件与函数名；下次 AI 搜相关工具或遇到报错，以前记下的注意事项会直接冒出来提醒。
-- **密钥自动打码。** 任何 API Key、GitHub Token、JWT、私钥和数据库密码在写盘前都会自动替换掉，绝不明文落库。
-
----
-
-## 30 秒装好就能用
-
-唯一前提：**Node.js 22.16 及以上**（直接用 Node 自带的 SQLite + FTS5，安装极快不报错）。
-
-### 第一步：下载并安装命令
+<details>
+<summary>想用 git 手动安装？点这里</summary>
 
 ```bash
 git clone https://github.com/Achivily/MemoryLite.git
 cd MemoryLite
-npm install && npm run build
-npm link
+npm install && npm run build && npm link
 ```
 
-### 第二步：一键导入你现有的 MCP 配置
+</details>
 
-它会自动扫描本机 Claude Code、Cursor、Windsurf、Claude Desktop 和 Antigravity 里已经配好的 MCP 服务：
+---
 
-```bash
-memorylite init            # 生成本地配置和 SQLite 数据库
-memorylite import          # 先看看扫描到了哪些服务（只预览不改文件）
-memorylite import --apply  # 自动备份原配置，并统一接管到 MemoryLite
-memorylite sync            # 把各服务的工具清单缓存到本地
-```
+## 支持哪些 Agent
 
-如果你想手动一个个加服务，也很简单：
+MemoryLite 遵循标准 MCP 协议（支持 `stdio` 和 `Streamable HTTP`），主流 AI 编程工具全部开箱即用：
 
-```bash
-# 本地命令启动的 MCP 服务
-memorylite add github -- npx -y @modelcontextprotocol/server-github
+| Agent / IDE | 接入方式 | 一键导入配置 | 防失忆钩子 |
+| :--- | :---: | :---: | :---: |
+| **Claude Code** | `stdio` / `HTTP` | ✅ | ✅（`SessionStart` + `PreCompact`） |
+| **OpenCode** | `stdio` / `HTTP` | ✅（`--file`） | ✅（通用 Shell 钩子） |
+| **Cursor** | `stdio` / `HTTP` | ✅ | ✅（通用 Shell 钩子） |
+| **Windsurf** | `stdio` / `HTTP` | ✅ | ✅（通用 Shell 钩子） |
+| **Codex CLI** | `stdio` / `HTTP` | ✅（`--file`） | ✅（通用 Shell 钩子） |
+| **Cline / Roo Code** | `stdio` / `HTTP` | ✅（`--file`） | ✅（通用 Shell 钩子） |
+| **Antigravity** | `stdio` / `HTTP` | ✅ | ✅（通用 Shell 钩子） |
+| **VS Code Copilot** | `stdio` / `HTTP` | ✅（`--file`） | ✅（通用 Shell 钩子） |
 
-# 数据库可以顺手加个只读保护，防 AI 误删表
-memorylite add postgres --policy readonly -- npx -y @modelcontextprotocol/server-postgres "$DATABASE_URL"
+---
 
-# 远程 HTTP / SSE MCP 服务
-memorylite add linear --url https://mcp.linear.app/sse
+## 一键接入（`.mcp.json`）
 
-memorylite sync
-```
-
-### 第三步：在你的 AI 编程工具里填上唯一入口
-
-如果上一步没用 `--apply` 自动改写，只需要把下面这 6 行粘进你的 MCP 配置文件：
+在项目根目录新建 `.mcp.json`（或直接复制 [`.mcp.json.example`](.mcp.json.example)），即可让 Claude Code、OpenCode、Cursor 一键接入：
 
 ```json
 {
@@ -110,48 +97,60 @@ memorylite sync
 }
 ```
 
-搞定！重新打开你的 AI 编程工具，就能直接开始省 Token、不断片地干活了。
+如果想手动添加上游 MCP 服务（不用 `memorylite import`）：
+
+```bash
+# 本地 stdio MCP 服务
+memorylite add github -- npx -y @modelcontextprotocol/server-github
+
+# 数据库加只读保护，防止误删误改
+memorylite add postgres --policy readonly -- npx -y @modelcontextprotocol/server-postgres "$DATABASE_URL"
+
+# 远程 HTTP / SSE MCP 服务
+memorylite add linear --url https://mcp.linear.app/sse
+
+memorylite sync
+```
 
 ---
 
-## 几个很顺手的小工具
+## 为什么用 MemoryLite？
 
-### 本地可视化面板（`memorylite ui`）
-打开 `http://127.0.0.1:3848`，可以直观看到累计省了多少 Token、随时搜索和增删本地记忆、查看已缓存的工具清单以及项目里的文件/实体关系图（仅本机可访问）。
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/workflow-zh-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/workflow-zh-light.svg">
+  <img alt="使用 MemoryLite 前后对比" src="./assets/workflow-zh-dark.svg" width="840">
+</picture>
+</div>
 
-```bash
-memorylite ui
-```
-
-### 防失忆钩子（适合 Claude Code 等工具）
-每次新开对话自动递上一份不到 400 tokens 的项目近况摘要，每次上下文压缩前自动拍个快照存档：
-
-```bash
-memorylite hooks install --agent claude-code
-# 其他工具可以生成通用 Shell 脚本：
-memorylite hooks install --agent generic
-```
-
-### 导出成普通 Markdown 笔记
-想用编辑器直接翻看，或者放进 Git 备份自己的项目记忆？
-
-```bash
-memorylite export --dir ./memories
-```
+- **工具平时收在抽屉里，用哪个拿哪个。** 150 个工具不再一上来就吃掉 `46,514 tokens`，AI 面前只有 6 个极轻入口（`939 tokens`），需要时现搜现看参数。
+- **用到才启动，闲着自动关。** 上游 MCP 服务调用时才拉起，闲置几分钟自动回收释放内存。
+- **长日志自动拦住，绝不撑爆窗口。** 遇到 73 KB 构建日志或大查询，原文先存本地 SQLite，只回传 `500 tokens` 重点预览（开头、结尾、报错行）和检索编号。
+- **干活顺手记，换窗口不失忆。** 踩过的坑、拍过的板、报错原因自动存本地；第二天新开会话或搜索相关工具时，历史提醒直接跟着冒出来。
+- **密钥自动打码。** API Key、GitHub Token、JWT、私钥和数据库密码在写盘前自动脱敏，绝不明文落库。
 
 ---
 
 ## 实测数据
 
-下面所有数字都不是估算，直接在你的电脑上跑 `npm run bench` 就能复现（[查看完整评测报告](docs/BENCHMARKS.md)）：
+全部数字由本机真实跑出，随时运行 `npm run bench` 即可复现（[查看完整评测](docs/BENCHMARKS.md)）：
 
 | 场景 | 不用 MemoryLite | 用上 MemoryLite | 实际效果 |
 | :--- | :---: | :---: | :---: |
 | 挂载 5 个服务、150 个工具（首轮加载） | 46,514 tokens | **939 tokens** | **立省 97.98%** |
 | 工具返回 73 KB 构建报错日志 | 19,916 tokens | **500 tokens** | **立省 97.49%** |
-| 在 150 个英文工具里搜目标（含中文提问） | — | **Top-3 100%**（首位 95%） | **2.35 ms 响应** |
-| 在约 300 条噪音记录里找历史记忆（8 类测试） | — | **Recall@3 100%** | **3.05 ms 响应** |
+| 150 个英文工具里搜目标（含中文提问） | — | **Top-3 100%**（首位 95%） | **2.35 ms 响应** |
+| 约 300 条噪音记录里找历史记忆（8 类测试） | — | **Recall@3 100%** | **3.05 ms 响应** |
 | 本地写入速度与冷启动耗时 | — | **8,294 条/秒** | **1.26 ms 启动** |
+
+---
+
+## 几个很顺手的小工具
+
+- **本地可视化面板**：运行 `memorylite ui` 打开 `http://127.0.0.1:3848`，实时查看累计省了多少 Token、检索本地记忆、浏览工具目录与项目实体关系图。
+- **防失忆钩子**：运行 `memorylite hooks install --agent claude-code`，新会话自动注入 `<400 tokens` 项目简报，上下文压缩前自动存档快照。
+- **导出成 Markdown 笔记**：运行 `memorylite export --dir ./memories`，一键把本地记忆导出为干净可读、适合 Git 管理的 Markdown 文件。
 
 ---
 
@@ -172,13 +171,13 @@ memorylite export --dir ./memories
 <summary><strong>进阶用法：固定常用工具、HTTP 共享网关、接入 Ollama 与完整命令列表</strong></summary>
 
 ### 把最常用的两三个工具直接钉在外面（`hybrid` 模式）
-如果你希望日常高频工具免去搜索步骤、长尾工具继续按需加载，可以这样启动：
+高频工具免去搜索步骤、长尾工具继续按需加载：
 
 ```bash
 memorylite serve --mode hybrid
 ```
 
-然后在 `~/.memorylite/config.json` 的 `proxy.pinnedTools` 里写上想固定的工具名（例如 `["github__create_pull_request"]`）。
+在 `~/.memorylite/config.json` 的 `proxy.pinnedTools` 里填入工具名即可（例如 `["github__create_pull_request"]`）。
 
 ### 多个 Agent 共用同一个本地网关（HTTP 模式）
 ```bash
@@ -188,7 +187,7 @@ memorylite serve --transport http --port 3847
 ```
 
 ### 可选接入本地 Ollama / 兼容 OpenAI 的向量模型
-默认开箱纯离线、无需下载任何模型；如果你想叠加本地神经向量模型，改一下 `~/.memorylite/config.json` 即可（断网会自动回退）：
+默认 100% 离线免下载；如需叠加本地神经向量模型，修改 `~/.memorylite/config.json` 即可（断网自动回退）：
 
 ```json
 {
@@ -203,7 +202,7 @@ memorylite serve --transport http --port 3847
 ### 常用命令速查
 ```bash
 memorylite init                       # 初始化配置文件和本地数据库
-memorylite import [--apply]           # 扫描并迁移 Claude / Cursor / Windsurf / Antigravity
+memorylite import [--apply]           # 扫描并迁移已有 MCP 客户端配置
 memorylite add <id> -- <cmd...>       # 添加 stdio 上游服务
 memorylite add <id> --url <url>       # 添加 HTTP / SSE 上游服务
 memorylite remove <id>                # 移除上游服务
@@ -224,16 +223,13 @@ memorylite doctor                     # 自检运行环境和数据库健康度
 
 ---
 
-## 本地开发与验证
+## 本地开发与文档
 
 ```bash
-npm run typecheck   # TypeScript 严格类型检查
-npm run build       # 构建产物与 CLI
-npm test            # 运行 35 项单元、安全与端到端测试
-npm run bench       # 复现本机实测基准
+npm run typecheck && npm run build && npm test && npm run bench
 ```
 
-想了解底层实现可以看 [架构设计](docs/ARCHITECTURE.md)，安全说明见 [SECURITY.md](SECURITY.md)，欢迎通过 [CONTRIBUTING.md](CONTRIBUTING.md) 参与共建。
+更多说明见 [架构设计](docs/ARCHITECTURE.md)、[评测细节](docs/BENCHMARKS.md)、[安全说明](SECURITY.md) 与 [贡献指南](CONTRIBUTING.md)。
 
 ## 开源协议
 
