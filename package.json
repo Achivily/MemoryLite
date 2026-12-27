@@ -53,7 +53,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "bench": "npm run build && node benchmarks/run-bench.ts",
+    "bench": "tsc -p tsconfig.bench.json && node dist-bench/benchmarks/run-bench.js && node -e \"require('node:fs').rmSync('dist-bench',{recursive:true,force:true})\"",
     "start": "node dist/cli.js serve"
   },
   "dependencies": {

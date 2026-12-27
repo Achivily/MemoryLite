@@ -11,8 +11,11 @@ import {
   compactJsonSchema,
   extractEntitiesFromText,
   jaccardSimilarity,
+  matchGlob,
   parseTimeExpression,
 } from '../src/utils/text.js';
+import { isToolReadOnly } from '../src/proxy/policy.js';
+import type { CatalogTool } from '../src/types.js';
 
 describe('Tokenizer & Code/CJK Search Preprocessing', () => {
   it('splits camelCase, PascalCase, snake_case, and dotted identifiers', () => {
@@ -88,6 +91,25 @@ describe('Secret Redactor', () => {
     expect(safe.apiKey).toBe('[REDACTED:FIELD]');
     expect((safe.nested as Record<string, unknown>).password).toBe('[REDACTED:FIELD]');
   });
+
+  it('redacts JSON credentials, userless Redis URIs, URL query tokens, and truncated PEM keys', () => {
+    const sample = [
+      '{"api_key": "json_secret_value_123456", "authorization": "Bearer jsonBearerSecret98765"}',
+      'redis://:Sup3rRedisPass@127.0.0.1:6379/0',
+      'https://example.com/callback?token=querySecretToken12345&state=ok',
+      '-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIPfakefakefakefakefakefakefake',
+    ].join('\n');
+
+    const res = redactSecrets(sample);
+    expect(res.text).not.toContain('json_secret_value_123456');
+    expect(res.text).not.toContain('jsonBearerSecret98765');
+    expect(res.text).not.toContain('Sup3rRedisPass');
+    expect(res.text).not.toContain('querySecretToken12345');
+    expect(res.text).not.toContain('MHcCAQEEIPfakefake');
+    expect(res.text).toContain('[REDACTED:PASSWORD]');
+    expect(res.text).toContain('[REDACTED:QUERY_SECRET]');
+    expect(res.text).toContain('[REDACTED:PRIVATE_KEY]');
+  });
 });
 
 describe('Text, Schema Compaction & Entity Extraction', () => {
@@ -129,5 +151,44 @@ describe('Text, Schema Compaction & Entity Extraction', () => {
     const now = 1_700_000_000_000;
     expect(parseTimeExpression('7d', now)).toBe(now - 7 * 24 * 3600 * 1000);
     expect(parseTimeExpression('+14d', now)).toBe(now + 14 * 24 * 3600 * 1000);
+  });
+
+  it('parses unsigned relative durations into the future and rejects bare short numbers', () => {
+    const now = 1_700_000_000_000;
+    expect(parseTimeExpression('14d', now, 'future')).toBe(now + 14 * 24 * 3600 * 1000);
+    expect(parseTimeExpression('42', now, 'future')).toBeNull();
+  });
+
+  it('matches globs across newlines without backtracking stalls', () => {
+    expect(matchGlob('*token*', 'line one\nmy token value\nline three')).toBe(true);
+    expect(matchGlob('a?c', 'a\nc')).toBe(true);
+    const start = Date.now();
+    expect(matchGlob('*a*a*a*a*a*a*a*b', 'a'.repeat(4000))).toBe(false);
+    expect(Date.now() - start).toBeLessThan(250);
+  });
+
+  it('treats destructive or write-verb tools as non-read-only even with readOnlyHint', () => {
+    const makeTool = (toolName: string, annotations?: Record<string, unknown>): CatalogTool => ({
+      qualifiedName: `srv__${toolName}`,
+      serverId: 'srv',
+      toolName,
+      description: '',
+      inputSchema: {},
+      compactSchema: {},
+      annotations,
+      rawTokens: 0,
+      compactTokens: 0,
+      tags: [],
+      invokeCount: 0,
+      lastInvokedAt: null,
+      updatedAt: 0,
+    });
+
+    expect(
+      isToolReadOnly(makeTool('read_data', { readOnlyHint: true, destructiveHint: true }))
+    ).toBe(false);
+    expect(isToolReadOnly(makeTool('get_or_set', { readOnlyHint: true }))).toBe(false);
+    expect(isToolReadOnly(makeTool('deleteUser', { readOnlyHint: true }))).toBe(false);
+    expect(isToolReadOnly(makeTool('get_status', { readOnlyHint: true }))).toBe(true);
   });
 });

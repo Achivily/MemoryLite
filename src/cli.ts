@@ -33,6 +33,36 @@ import { exportMemoriesToMarkdown } from './memory/markdown.js';
 import { startDashboardServer } from './ui/dashboard.js';
 
 const VERSION = '1.0.0';
+const MAX_STDIN_BYTES = 2 * 1024 * 1024;
+
+function isFlagToken(arg: string): boolean {
+  return (
+    /^--[A-Za-z0-9][A-Za-z0-9_-]*(?:=.*)?$/.test(arg) ||
+    /^-[A-Za-z]$/.test(arg)
+  );
+}
+
+function parseIntFlag(
+  raw: string | boolean | undefined,
+  name: string,
+  defaultValue: number,
+  min: number,
+  max: number
+): number {
+  if (raw === undefined) return defaultValue;
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error(`Invalid --${name}: an integer value is required`);
+  }
+  const trimmed = raw.trim();
+  if (!/^[+-]?\d+$/.test(trimmed)) {
+    throw new Error(`Invalid --${name}: must be an integer between ${min} and ${max}`);
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`Invalid --${name}: must be an integer between ${min} and ${max}`);
+  }
+  return value;
+}
 
 function parseFlags(args: string[]): {
   positionals: string[];
@@ -55,17 +85,17 @@ function parseFlags(args: string[]): {
       } else {
         const key = arg.slice(2);
         const next = mainArgs[i + 1];
-        if (next && !next.startsWith('-')) {
+        if (next && !isFlagToken(next)) {
           flags[key] = next;
           i++;
         } else {
           flags[key] = true;
         }
       }
-    } else if (arg.startsWith('-') && arg.length === 2) {
+    } else if (/^-[A-Za-z]$/.test(arg)) {
       const key = arg.slice(1);
       const next = mainArgs[i + 1];
-      if (next && !next.startsWith('-')) {
+      if (next && !isFlagToken(next)) {
         flags[key] = next;
         i++;
       } else {
@@ -81,11 +111,43 @@ function parseFlags(args: string[]): {
 
 function readStdinIfPiped(): Promise<string> {
   if (process.stdin.isTTY) return Promise.resolve('');
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    process.stdin.on('data', (c: Buffer) => chunks.push(c));
-    process.stdin.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    process.stdin.on('error', () => resolve(''));
+    let total = 0;
+    let settled = false;
+    const cleanup = () => {
+      process.stdin.off('data', onData);
+      process.stdin.off('end', onEnd);
+      process.stdin.off('error', onError);
+    };
+    const onData = (c: Buffer | string) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      total += buf.length;
+      if (total > MAX_STDIN_BYTES) {
+        settled = true;
+        cleanup();
+        process.stdin.pause();
+        reject(new Error('Stdin payload exceeds 2MB limit'));
+        return;
+      }
+      chunks.push(buf);
+    };
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    };
+    const onError = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve('');
+    };
+    process.stdin.on('data', onData);
+    process.stdin.on('end', onEnd);
+    process.stdin.on('error', onError);
   });
 }
 
@@ -96,7 +158,7 @@ Usage:
   memorylite <command> [options]
 
 Commands:
-  serve [--transport stdio|http] [--port 3847] [--mode meta|hybrid]
+  serve [--transport stdio|http] [--host 127.0.0.1] [--port 3847] [--token <secret>] [--mode meta|hybrid]
                                Start the unified MCP proxy server
   init                         Initialize ~/.memorylite/config.json and SQLite DB
   import [--file <path>] [--apply]
@@ -118,7 +180,8 @@ Commands:
   hook <session-start|pre-compact|post-tool>
                                Internal hook entrypoint invoked by coding agents
   stats                        Show cumulative token savings & compression ratio
-  ui [--port 3848]             Launch local Web Studio dashboard (127.0.0.1)
+  ui [--host 127.0.0.1] [--port 3848]
+                               Launch local Web Studio dashboard (loopback only)
   doctor                       Run environment, SQLite FTS5, and config diagnostics
 `);
 }
@@ -165,10 +228,16 @@ async function main(): Promise<void> {
       throw new Error('Usage: memorylite add <id> -- <command> [args...] OR memorylite add <id> --url <http-url>');
     }
     const cfg = loadConfig(configPath);
-    const policy =
-      typeof flags.policy === 'string'
-        ? (flags.policy as 'allow' | 'deny' | 'readonly')
-        : undefined;
+    let policy: 'allow' | 'deny' | 'readonly' | undefined;
+    if (flags.policy !== undefined) {
+      if (
+        typeof flags.policy !== 'string' ||
+        !['allow', 'deny', 'readonly'].includes(flags.policy)
+      ) {
+        throw new Error('Invalid --policy: expected allow, deny, or readonly');
+      }
+      policy = flags.policy as 'allow' | 'deny' | 'readonly';
+    }
     const tags =
       typeof flags.tags === 'string'
         ? flags.tags
@@ -178,7 +247,19 @@ async function main(): Promise<void> {
         : undefined;
 
     let nextCfg = cfg;
-    if (typeof flags.url === 'string') {
+    if (flags.url !== undefined) {
+      if (typeof flags.url !== 'string' || !flags.url.trim()) {
+        throw new Error('Invalid --url: a URL value is required');
+      }
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(flags.url);
+      } catch {
+        throw new Error('Invalid --url: malformed URL');
+      }
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        throw new Error('Invalid --url: only http: and https: URLs are supported');
+      }
       nextCfg = upsertUpstream(cfg, {
         id,
         transport: 'http',
@@ -266,35 +347,57 @@ async function main(): Promise<void> {
   }
   const runtime = createMemoryLiteRuntime(cfg, project);
 
-  const registerShutdown = (extraClose?: () => Promise<void>) => {
+  const registerShutdown = (
+    extraClose?: () => Promise<void>,
+    options: { stdinEnd?: boolean } = {}
+  ) => {
+    let shuttingDown = false;
     const shutdown = async () => {
-      if (extraClose) await extraClose();
-      await runtime.close();
-      process.exit(0);
+      if (shuttingDown) return;
+      shuttingDown = true;
+      try {
+        if (extraClose) await extraClose();
+        await runtime.close();
+      } finally {
+        process.exit(0);
+      }
     };
     process.on('SIGINT', () => void shutdown());
     process.on('SIGTERM', () => void shutdown());
+    process.on('SIGHUP', () => void shutdown());
+    if (options.stdinEnd) {
+      process.stdin.on('end', () => void shutdown());
+    }
   };
 
   try {
     if (command === 'serve') {
       const transport = typeof flags.transport === 'string' ? flags.transport : 'stdio';
+      if (transport !== 'stdio' && transport !== 'http') {
+        throw new Error(`Invalid --transport "${transport}". Expected "stdio" or "http".`);
+      }
       if (transport === 'http') {
-        const port = typeof flags.port === 'string' ? Number(flags.port) : 3847;
+        const port = parseIntFlag(flags.port, 'port', 3847, 1, 65535);
         const host = typeof flags.host === 'string' ? flags.host : '127.0.0.1';
+        if (flags.token !== undefined) {
+          if (typeof flags.token !== 'string' || !flags.token) {
+            throw new Error('Invalid --token: a non-empty value is required');
+          }
+          process.env.MEMORYLITE_HTTP_TOKEN = flags.token;
+        }
         const httpProxy = await startHttpProxy(runtime, { host, port });
         console.error(`MemoryLite MCP HTTP Proxy listening on ${httpProxy.url}`);
         registerShutdown(httpProxy.close);
         return;
       }
 
+      registerShutdown(undefined, { stdinEnd: true });
       await startStdioProxy(runtime);
-      registerShutdown();
       return;
     }
 
     if (command === 'ui') {
-      const port = typeof flags.port === 'string' ? Number(flags.port) : 3848;
+      const port = parseIntFlag(flags.port, 'port', 3848, 1, 65535);
       const host = typeof flags.host === 'string' ? flags.host : '127.0.0.1';
       const studio = await startDashboardServer(runtime, { host, port });
       console.log(`MemoryLite Studio running at ${studio.url}`);
@@ -331,6 +434,9 @@ async function main(): Promise<void> {
         for (const [id, err] of Object.entries(res.errors)) {
           console.error(`Failed "${id}": ${err}`);
         }
+        if (Object.keys(res.errors).length > 0) {
+          process.exitCode = 1;
+        }
       }
       await runtime.close();
       return;
@@ -363,8 +469,14 @@ async function main(): Promise<void> {
     if (command === 'recall') {
       const query = positionals.join(' ').trim();
       const mode = typeof flags.mode === 'string' ? (flags.mode as 'index' | 'full') : 'index';
-      const limit = typeof flags.limit === 'string' ? Number(flags.limit) : 8;
-      const maxTokens = typeof flags['max-tokens'] === 'string' ? Number(flags['max-tokens']) : 1200;
+      const limit = parseIntFlag(flags.limit, 'limit', 8, 1, Number.MAX_SAFE_INTEGER);
+      const maxTokens = parseIntFlag(
+        flags['max-tokens'],
+        'max-tokens',
+        1200,
+        1,
+        Number.MAX_SAFE_INTEGER
+      );
       const result = await runtime.memory.recall({
         query: query || undefined,
         mode,
@@ -377,7 +489,13 @@ async function main(): Promise<void> {
     }
 
     if (command === 'brief') {
-      const maxTokens = typeof flags['max-tokens'] === 'string' ? Number(flags['max-tokens']) : 400;
+      const maxTokens = parseIntFlag(
+        flags['max-tokens'],
+        'max-tokens',
+        400,
+        1,
+        Number.MAX_SAFE_INTEGER
+      );
       const brief = await runtime.memory.buildSessionBrief(project, maxTokens);
       console.log(brief.markdown);
       await runtime.close();
@@ -454,6 +572,9 @@ async function main(): Promise<void> {
       console.log(`  SQLite FTS5:  ${health.fts5 ? 'OK' : 'FAILED'}`);
       console.log(`  Embedder:     ${runtime.embedder.id} (${runtime.embedder.dimensions}d)`);
       console.log(`  Upstreams:    ${Object.keys(cfg.upstreams).length} configured`);
+      if (!health.ok || !health.fts5) {
+        process.exitCode = 1;
+      }
       await runtime.close();
       return;
     }

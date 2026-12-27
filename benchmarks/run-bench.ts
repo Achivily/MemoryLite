@@ -4,13 +4,14 @@
  *   1. Schema Context Token Compression (150 realistic MCP tools across 5 upstreams)
  *   2. Smart Output Spill Shield Token Savings (50KB realistic CI/search log)
  *   3. Hybrid Tool Discovery Precision & Latency (20 bilingual + code-symbol queries)
- *   4. Quad-Hybrid Memory Recall Accuracy & Latency (300 memories incl. CJK, code, 2-hop graph, supersession)
+ *   4. Quad-Hybrid Memory Recall Accuracy & Latency (300 memories incl. CJK, code, 2-hop graph, supersession, branch isolation, time range, artifact excerpt)
+ *   5. SQLite Batch Write Throughput & Cold Start Initialization Latency
  */
-import { createDefaultConfig } from '../dist/config/store.js';
-import { createMemoryLiteRuntime } from '../dist/proxy/server.js';
-import { estimateTokens } from '../dist/utils/tokenizer.js';
-import { compactJsonSchema } from '../dist/utils/text.js';
-import type { CatalogTool, ProjectContext } from '../dist/types.js';
+import { createDefaultConfig } from '../src/config/store.js';
+import { createMemoryLiteRuntime } from '../src/proxy/server.js';
+import { estimateTokens } from '../src/utils/tokenizer.js';
+import { compactJsonSchema } from '../src/utils/text.js';
+import type { CatalogTool, ProjectContext, RecallResult } from '../src/types.js';
 
 const BENCH_PROJECT: ProjectContext = {
   projectId: 'bench-proj-01',
@@ -220,7 +221,9 @@ async function runBenchmarks() {
   cfg.dbPath = ':memory:';
   cfg.proxy.maxOutputTokens = 600;
 
+  const coldStartBegin = performance.now();
   const runtime = createMemoryLiteRuntime(cfg, BENCH_PROJECT);
+  const coldStartInitMs = Number((performance.now() - coldStartBegin).toFixed(2));
 
   // --- BENCH 1: 150-Tool Schema Context Compression ---
   const catalog = buildRealisticCatalog();
@@ -262,7 +265,7 @@ async function runBenchmarks() {
   });
   const outputReductionPct = Number((((spillResult.originalTokens - spillResult.returnedTokens) / spillResult.originalTokens) * 100).toFixed(2));
 
-  // --- BENCH 3: Hybrid Tool Discovery Accuracy & Latency (15 queries across 150 tools) ---
+  // --- BENCH 3: Hybrid Tool Discovery Accuracy & Latency (20 bilingual queries across 150 tools) ---
   const toolQueries: Array<{ query: string; expected: string }> = [
     { query: 'open a github pull request', expected: 'github__create_pull_request' },
     { query: 'check CI actions build workflow status', expected: 'github__list_workflow_runs' },
@@ -279,6 +282,11 @@ async function runBenchmarks() {
     { query: 'search slack postmortem history', expected: 'slack__search_messages' },
     { query: 'read file line range local workspace', expected: 'filesystem__read_file_range' },
     { query: 'find files matching glob pattern', expected: 'filesystem__search_files_glob' },
+    { query: '创建一个 GitHub 拉取请求并请求审核', expected: 'github__create_pull_request' },
+    { query: '查看持续集成 CI 工作流构建状态', expected: 'github__list_workflow_runs' },
+    { query: '分析慢查询 SQL 执行计划并检查索引缺失', expected: 'postgres__explain_query_plan' },
+    { query: '查看 Kubernetes Pod 日志排查容器崩溃', expected: 'kubernetes__get_pod_logs' },
+    { query: '向 Slack 频道发送告警通知消息', expected: 'slack__post_channel_message' },
   ];
 
   let top1Hits = 0;
@@ -297,6 +305,8 @@ async function runBenchmarks() {
   }
 
   // --- BENCH 4: Quad-Hybrid Memory Recall Accuracy & Latency (300 memories) ---
+  const batchSize = 285;
+  const batchWriteBegin = performance.now();
   for (let i = 0; i < 285; i++) {
     await runtime.memory.remember({
       kind: i % 5 === 0 ? 'observation' : 'episode',
@@ -306,8 +316,10 @@ async function runBenchmarks() {
       skipDedup: true,
     });
   }
+  const batchWriteDurationMs = Number((performance.now() - batchWriteBegin).toFixed(2));
+  const batchWriteMemoriesPerSec = Number((batchSize / (batchWriteDurationMs / 1000)).toFixed(1));
 
-  // Seed gold test memories (English, Chinese, Code Symbol, 2-Hop Graph, Supersession)
+  // Seed gold test memories (English semantic, Chinese, Code Symbol, 2-Hop Graph, Supersession, Branch, Time Range, Artifact Excerpt)
   const mAuth = await runtime.memory.remember({
     kind: 'decision',
     title: 'JWT refresh token rotation policy',
@@ -347,12 +359,104 @@ async function runBenchmarks() {
     supersedes: mOldDb.memory.id,
     skipDedup: true,
   });
+  const mEnglish = await runtime.memory.remember({
+    kind: 'decision',
+    title: 'Transient database connection retry policy',
+    content: 'Wrap database connection acquisition in exponential backoff retry with jitter (3 attempts) inside `src/db/pool.ts` to survive transient socket resets.',
+    tags: ['database', 'resilience'],
+    skipDedup: true,
+  });
+  const mBranch = await runtime.memory.remember({
+    kind: 'fact',
+    title: 'Feature branch experimental ledger flag',
+    content: 'Feature branch feature/bench-isolation enables experimental ledger migration flag `ledgerV2Experimental` for shadow writes.',
+    scope: 'branch',
+    branch: 'feature/bench-isolation',
+    tags: ['branch-test'],
+    skipDedup: true,
+  });
+  const mTimeOld = await runtime.memory.remember({
+    kind: 'decision',
+    title: 'Deployment window cutoff policy',
+    content: 'Old deployment window cutoff policy used blue-green swap at 22:00 UTC for all production releases.',
+    tags: ['deploy-time-test'],
+    skipDedup: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  const mTimeNew = await runtime.memory.remember({
+    kind: 'decision',
+    title: 'Deployment window cutoff policy updated',
+    content: 'New deployment window cutoff policy uses canary rollout at 23:00 UTC for all production releases.',
+    tags: ['deploy-time-test'],
+    skipDedup: true,
+  });
+  const artifactLines: string[] = [];
+  for (let i = 1; i <= 420; i++) {
+    artifactLines.push(`2026-12-27T12:00:${String(i % 60).padStart(2, '0')}Z INFO artifact filler line ${i} status=ok latency=${i % 100}ms`);
+  }
+  artifactLines[287] = '2026-12-27T12:04:07Z FATAL TIMEOUT_NEEDLE_88 ConnectionPool exhausted while waiting for src/db/pool.ts:142';
+  const mArtifact = await runtime.memory.remember({
+    kind: 'artifact',
+    title: 'CI failure log artifact',
+    content: artifactLines.join('\n'),
+    tags: ['artifact', 'ci'],
+    importance: 0.8,
+    skipDedup: true,
+  });
 
-  const memQueries: Array<{ label: string; query: string; expectedId: string }> = [
-    { label: 'Code Symbol', query: 'rotate session tokens jwtManager', expectedId: mAuth.memory.id },
+  interface MemQuery {
+    label: string;
+    query: string;
+    expectedId: string;
+    options?: {
+      mode?: 'index' | 'timeline' | 'full';
+      scope?: 'project' | 'branch' | 'global' | 'all';
+      branch?: string;
+      since?: number;
+      excerptQuery?: string;
+    };
+    disallowedId?: string;
+    requireExcerpt?: string;
+    evaluate?: (res: RecallResult) => Promise<boolean>;
+  }
+
+  const memQueries: MemQuery[] = [
+    { label: 'English Semantic', query: 'handling temporary database connection failures with retry backoff', expectedId: mEnglish.memory.id },
     { label: 'Chinese Gotcha', query: '库存超卖 Lua 原子扣减', expectedId: mZh.memory.id },
+    { label: 'camelCase Code Symbol', query: 'rotateSessionTokens', expectedId: mAuth.memory.id },
     { label: '2-Hop Graph', query: 'CheckoutPipeline', expectedId: mGraphTarget.memory.id },
     { label: 'Supersession', query: 'backend ORM selection', expectedId: mNewDb.memory.id },
+    {
+      label: 'Branch Isolation',
+      query: 'ledgerV2Experimental ledger migration flag',
+      expectedId: mBranch.memory.id,
+      evaluate: async (res) => {
+        const leakedIntoMain = res.items.some((item) => item.id === mBranch.memory.id);
+        const branchRes = await runtime.memory.recall({
+          query: 'ledgerV2Experimental ledger migration flag',
+          mode: 'full',
+          scope: 'branch',
+          branch: 'feature/bench-isolation',
+          limit: 5,
+        });
+        const foundInBranch = branchRes.items.some((item) => item.id === mBranch.memory.id);
+        return !leakedIntoMain && foundInBranch;
+      },
+    },
+    {
+      label: 'Time Range Filter',
+      query: 'deployment window cutoff policy',
+      expectedId: mTimeNew.memory.id,
+      options: { since: mTimeNew.memory.createdAt },
+      disallowedId: mTimeOld.memory.id,
+    },
+    {
+      label: 'Artifact Excerpt Query',
+      query: 'CI failure log artifact',
+      expectedId: mArtifact.memory.id,
+      options: { mode: 'full', excerptQuery: 'TIMEOUT_NEEDLE_88' },
+      requireExcerpt: 'TIMEOUT_NEEDLE_88',
+    },
   ];
 
   let memTop3Hits = 0;
@@ -361,11 +465,25 @@ async function runBenchmarks() {
 
   for (const mq of memQueries) {
     const start = performance.now();
-    const res = await runtime.memory.recall({ query: mq.query, mode: 'index', limit: 5 });
+    const res = await runtime.memory.recall({ query: mq.query, mode: 'index', limit: 5, ...mq.options });
     memLatencies.push(performance.now() - start);
     const idx = res.items.findIndex((item) => item.id === mq.expectedId);
-    if (idx >= 0 && idx < 3) memTop3Hits++;
-    if (idx >= 0 && idx < 5) memTop5Hits++;
+    const expectedItem = idx >= 0 ? res.items[idx] : undefined;
+    const disallowedPresent = mq.disallowedId ? res.items.some((item) => item.id === mq.disallowedId) : false;
+    const excerptOk = mq.requireExcerpt
+      ? Boolean(expectedItem && 'content' in expectedItem && String(expectedItem.content).includes(mq.requireExcerpt))
+      : true;
+    const customOk = mq.evaluate ? await mq.evaluate(res) : undefined;
+    if (customOk !== undefined) {
+      if (customOk) {
+        memTop3Hits++;
+        memTop5Hits++;
+      }
+      continue;
+    }
+    const passBase = !disallowedPresent && excerptOk;
+    if (passBase && idx >= 0 && idx < 3) memTop3Hits++;
+    if (passBase && idx >= 0 && idx < 5) memTop5Hits++;
   }
 
   // Run 30 extra recall queries to get stable P50/P95 latency distribution
@@ -407,12 +525,23 @@ async function runBenchmarks() {
       p95LatencyMs: percentile(toolLatencies, 95),
     },
     memoryRecall: {
-      corpusSize: 291,
+      corpusSize: runtime.db.listMemories({
+        projectId: BENCH_PROJECT.projectId,
+        scope: 'all',
+        includeSuperseded: true,
+        limit: 1000,
+      }).length,
       evaluatedQueries: memQueries.length,
       recallAt3Percent: Number(((memTop3Hits / memQueries.length) * 100).toFixed(1)),
       recallAt5Percent: Number(((memTop5Hits / memQueries.length) * 100).toFixed(1)),
       p50LatencyMs: percentile(memLatencies, 50),
       p95LatencyMs: percentile(memLatencies, 95),
+    },
+    throughput: {
+      batchWriteMemories: batchSize,
+      batchWriteDurationMs,
+      memoriesPerSec: batchWriteMemoriesPerSec,
+      coldStartInitMs,
     },
   };
 

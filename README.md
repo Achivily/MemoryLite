@@ -1,7 +1,7 @@
 # MemoryLite
 
 > **The local-first Progressive MCP Proxy & Zero-Amnesia Memory Engine for AI Coding Agents.**  
-> Cut MCP schema context bloat by **97.9%**, shield your context window from massive tool outputs by **97.7%**, and automatically recall project decisions, gotchas, and multi-hop code relationships in **<3ms** — with zero cloud dependencies and zero C++ native builds.
+> Cut MCP schema context bloat by **98.0%**, shield your context window from massive tool outputs by **97.5%**, and automatically recall project decisions, gotchas, and multi-hop code relationships in **<3.5ms** — with zero cloud dependencies and zero C++ native builds.
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Benchmarks](docs/BENCHMARKS.md)
 
@@ -22,10 +22,10 @@ Every other tool in the ecosystem solves only **half** the problem:
 
 | Capability | Plain MCP | Lazy MCP Proxy | Memory MCP Server | **MemoryLite** |
 | :--- | :---: | :---: | :---: | :---: |
-| 95%+ MCP Schema Context Reduction (6 Meta-Tools) | ❌ | ✅ | ❌ | ✅ (**97.95% measured**) |
+| 95%+ MCP Schema Context Reduction (6 Meta-Tools) | ❌ | ✅ | ❌ | ✅ (**97.98% measured**) |
 | Hybrid Pin Mode (Zero extra turn for hot tools) | — | ⚠️ Rare | ❌ | ✅ |
 | Lazy Upstream Subprocess Spawn + Idle RAM Reaping | ❌ | ⚠️ Partial | ❌ | ✅ |
-| **Smart Output Spill Shield** (73KB log → 446 tokens + FTS5) | ❌ | ❌ | ❌ | ✅ (**97.68% saved**) |
+| **Smart Output Spill Shield** (73KB log → 500 tokens + FTS5) | ❌ | ❌ | ❌ | ✅ (**97.49% saved**) |
 | **Passive Auto-Capture** from Upstream Tool Calls & Errors | ❌ | ❌ | ⚠️ Hooks only | ✅ (Proxy + Hooks) |
 | **Just-in-Time Recall** (Auto-inject gotchas on discover/error) | ❌ | ❌ | ❌ | ✅ |
 | Quad-Hybrid Search (Code/CJK BM25 + Vector + 2-Hop Graph + Decay) | ❌ | ❌ | ⚠️ Partial | ✅ (**<3ms P95**) |
@@ -41,10 +41,11 @@ Every other tool in the ecosystem solves only **half** the problem:
 
 Measured locally with `npm run bench` (Node.js v24, built-in `node:sqlite`, zero cloud calls — see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
 
-- **97.95% Schema Context Reduction**: 150 upstream tools across 5 MCP servers shrink from **45,410 tokens → 930 tokens** (saving **44,480 tokens** on every session).
-- **97.68% Output Spill Shield Savings**: A 73 KB CI log shrinks from **19,244 tokens → 446 tokens**, while full text stays searchable locally via `ml_recall(excerpt_query=...)`.
-- **100% Top-3 Tool Discovery** across 150 tools (MRR `0.9667`, **1.45ms P50 / 2.69ms P95**).
-- **100% Recall@3 & Recall@5** across ~300 noisy memories covering English, Chinese, `camelCase` code symbols, 2-hop graph links, and superseded decisions (**2.53ms P50 / 2.92ms P95**).
+- **97.98% Schema Context Reduction**: 150 upstream tools across 5 MCP servers shrink from **46,514 tokens → 939 tokens** (saving **45,575 tokens** on every session).
+- **97.49% Output Spill Shield Savings**: A 73 KB CI log shrinks from **19,916 tokens → 500 tokens**, while full text stays searchable locally via `ml_recall(excerpt_query=...)`.
+- **100% Top-3 Bilingual Tool Discovery** across 150 tools (20 EN + ZH queries, Top-1 `95.0%`, MRR `0.9750`, **1.59ms P50 / 2.55ms P95**).
+- **100% Recall@3 & Recall@5** across 8 retrieval dimensions (~300 noisy memories covering English, Chinese, `camelCase` symbols, 2-hop graph links, supersession, branch isolation, time range, and artifact excerpts; **2.73ms P50 / 3.43ms P95**).
+- **7,888 memories/sec** local SQLite WAL batch write throughput & **1.44ms** cold-start runtime initialization.
 
 ---
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { ProjectContext } from '../types.js';
 import type { MemoryEngine } from '../memory/engine.js';
 import { ensureDirSync } from '../config/paths.js';
+import { redactSecrets, redactUnknown } from '../utils/redactor.js';
 
 export type HookAgentTarget = 'claude-code' | 'cursor' | 'generic';
 
@@ -13,7 +14,12 @@ export interface ClaudeHooksConfig {
   };
 }
 
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 export function buildClaudeHooksSnippet(binCommand = 'memorylite'): ClaudeHooksConfig {
+  const quotedBin = shellQuote(binCommand);
   return {
     hooks: {
       SessionStart: [
@@ -21,7 +27,7 @@ export function buildClaudeHooksSnippet(binCommand = 'memorylite'): ClaudeHooksC
           hooks: [
             {
               type: 'command',
-              command: `${binCommand} hook session-start`,
+              command: `${quotedBin} hook session-start`,
             },
           ],
         },
@@ -31,13 +37,47 @@ export function buildClaudeHooksSnippet(binCommand = 'memorylite'): ClaudeHooksC
           hooks: [
             {
               type: 'command',
-              command: `${binCommand} hook pre-compact`,
+              command: `${quotedBin} hook pre-compact`,
             },
           ],
         },
       ],
     },
   };
+}
+
+function collectHookCommands(entries: unknown[]): Set<string> {
+  const commands = new Set<string>();
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue;
+    const hooks = (entry as { hooks?: unknown }).hooks;
+    if (!Array.isArray(hooks)) continue;
+    for (const hook of hooks) {
+      if (
+        hook &&
+        typeof hook === 'object' &&
+        typeof (hook as { command?: unknown }).command === 'string'
+      ) {
+        commands.add((hook as { command: string }).command);
+      }
+    }
+  }
+  return commands;
+}
+
+function mergeHookGroups(
+  existing: unknown,
+  additions: Array<{ hooks: Array<{ type: 'command'; command: string }> }>
+): unknown[] {
+  const base = Array.isArray(existing) ? [...existing] : [];
+  const commands = collectHookCommands(base);
+  for (const group of additions) {
+    const newHooks = group.hooks.filter((hook) => !commands.has(hook.command));
+    if (newHooks.length === 0) continue;
+    for (const hook of newHooks) commands.add(hook.command);
+    base.push({ ...group, hooks: newHooks });
+  }
+  return base;
 }
 
 /**
@@ -56,17 +96,22 @@ export function installProjectHooks(params: {
 
     let existing: Record<string, unknown> = {};
     if (fs.existsSync(targetPath)) {
-      try {
-        existing = JSON.parse(fs.readFileSync(targetPath, 'utf8')) as Record<string, unknown>;
-      } catch {
-        existing = {};
+      const parsedExisting: unknown = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+      if (!parsedExisting || typeof parsedExisting !== 'object' || Array.isArray(parsedExisting)) {
+        throw new Error(`Existing Claude settings at ${targetPath} must be a JSON object.`);
       }
+      existing = parsedExisting as Record<string, unknown>;
     }
 
     const snippet = buildClaudeHooksSnippet(bin);
+    const existingHooks =
+      existing.hooks && typeof existing.hooks === 'object' && !Array.isArray(existing.hooks)
+        ? (existing.hooks as Record<string, unknown>)
+        : {};
     const mergedHooks = {
-      ...((existing.hooks as Record<string, unknown>) ?? {}),
-      ...snippet.hooks,
+      ...existingHooks,
+      SessionStart: mergeHookGroups(existingHooks.SessionStart, snippet.hooks.SessionStart),
+      PreCompact: mergeHookGroups(existingHooks.PreCompact, snippet.hooks.PreCompact),
     };
 
     const next = {
@@ -87,13 +132,24 @@ export function installProjectHooks(params: {
   const script = `#!/usr/bin/env bash
 set -euo pipefail
 # Inject ultra-compact MemoryLite project brief (<400 tokens) into any coding agent session.
-${bin} hook session-start
+${shellQuote(bin)} hook session-start
 `;
   fs.writeFileSync(scriptPath, script, { encoding: 'utf8', mode: 0o755 });
   return {
     writtenPath: scriptPath,
     description: `Generated portable anti-amnesia hook script for ${params.agent}.`,
   };
+}
+
+function sanitizeHookToolName(raw: unknown): string {
+  if (typeof raw !== 'string') return 'external_tool';
+  const redacted = redactSecrets(raw).text;
+  const safe = redacted
+    .trim()
+    .replace(/[^a-zA-Z0-9_.:/-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80);
+  return safe || 'external_tool';
 }
 
 /**
@@ -115,7 +171,7 @@ export async function handleHookEvent(params: {
     let note = 'Automatic pre-compaction context checkpoint triggered by coding agent hook.';
     if (raw) {
       try {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        const parsed = redactUnknown(JSON.parse(raw)) as Record<string, unknown>;
         const summary =
           typeof parsed.summary === 'string'
             ? parsed.summary
@@ -123,10 +179,10 @@ export async function handleHookEvent(params: {
               ? parsed.transcript_summary
               : typeof parsed.reason === 'string'
                 ? `Compaction reason: ${parsed.reason}`
-                : raw.slice(0, 600);
-        note = summary;
+                : JSON.stringify(parsed);
+        note = redactSecrets(summary).text.slice(0, 600);
       } catch {
-        note = raw.slice(0, 600);
+        note = redactSecrets(raw).text.slice(0, 600);
       }
     }
 
@@ -145,21 +201,25 @@ export async function handleHookEvent(params: {
     return `Saved pre-compaction checkpoint ${saved.memory.id}.`;
   }
 
-  // post-tool lightweight observation capture
+  // post-tool lightweight observation capture (recursively redact objects before serialization)
   const raw = params.stdinPayload?.trim();
   if (!raw) return '';
-  let content = raw.slice(0, 800);
+  let content = redactSecrets(raw).text.slice(0, 800);
   let toolName = 'external_tool';
   try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (typeof parsed.tool_name === 'string') toolName = parsed.tool_name;
-    const output =
-      typeof parsed.tool_response === 'string'
-        ? parsed.tool_response
-        : JSON.stringify(parsed.tool_response ?? parsed).slice(0, 600);
-    content = `Hook observation from \`${toolName}\`: ${output}`;
+    const parsedRaw = JSON.parse(raw) as Record<string, unknown>;
+    if (parsedRaw && typeof parsedRaw === 'object') {
+      toolName = sanitizeHookToolName(parsedRaw.tool_name);
+      const safeParsed = redactUnknown(parsedRaw) as Record<string, unknown>;
+      const rawOutput =
+        typeof safeParsed.tool_response === 'string'
+          ? safeParsed.tool_response
+          : JSON.stringify(safeParsed.tool_response ?? safeParsed);
+      const output = redactSecrets(rawOutput).text.slice(0, 600);
+      content = `Hook observation from \`${toolName}\`: ${output}`;
+    }
   } catch {
-    // Keep raw slice
+    // Keep redacted raw slice
   }
 
   const saved = await params.memory.remember({

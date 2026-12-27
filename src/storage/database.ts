@@ -1094,17 +1094,31 @@ export class MemoryLiteDB {
 
   searchToolCatalogFts(
     ftsQuery: string,
-    limit = 25
+    limit = 25,
+    serverId?: string
   ): Array<{ qualifiedName: string; bm25Score: number }> {
-    const rows = this.db
-      .prepare(
-        `SELECT qualified_name, bm25(tool_catalog_fts, 0.0, 4.0, 1.5, 2.5) AS rank
-         FROM tool_catalog_fts
-         WHERE tool_catalog_fts MATCH ?
-         ORDER BY rank ASC
-         LIMIT ?`
-      )
-      .all(ftsQuery, limit) as Array<{ qualified_name: string; rank: number }>;
+    const rows = (
+      serverId
+        ? this.db
+            .prepare(
+              `SELECT f.qualified_name, bm25(tool_catalog_fts, 0.0, 4.0, 1.5, 2.5) AS rank
+               FROM tool_catalog_fts f
+               JOIN tool_catalog c ON c.qualified_name = f.qualified_name
+               WHERE tool_catalog_fts MATCH ? AND c.server_id = ?
+               ORDER BY rank ASC
+               LIMIT ?`
+            )
+            .all(ftsQuery, serverId, limit)
+        : this.db
+            .prepare(
+              `SELECT qualified_name, bm25(tool_catalog_fts, 0.0, 4.0, 1.5, 2.5) AS rank
+               FROM tool_catalog_fts
+               WHERE tool_catalog_fts MATCH ?
+               ORDER BY rank ASC
+               LIMIT ?`
+            )
+            .all(ftsQuery, limit)
+    ) as Array<{ qualified_name: string; rank: number }>;
 
     return rows.map((r) => ({
       qualifiedName: r.qualified_name,

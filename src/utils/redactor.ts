@@ -24,27 +24,27 @@ const REDACTION_RULES: RedactionRule[] = [
   },
   {
     name: 'openai_anthropic_key',
-    pattern: /\b(sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,})\b/g,
+    pattern: /(?<![A-Za-z0-9])(sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,})(?![A-Za-z0-9_-])/g,
     replacement: '[REDACTED:API_KEY]',
   },
   {
     name: 'github_token',
-    pattern: /\b(gh[pousr]_[A-Za-z0-9_]{24,}|github_pat_[A-Za-z0-9_]{24,})\b/g,
+    pattern: /(?<![A-Za-z0-9])(gh[pousr]_[A-Za-z0-9_]{24,}|github_pat_[A-Za-z0-9_]{24,})(?![A-Za-z0-9_])/g,
     replacement: '[REDACTED:GITHUB_TOKEN]',
   },
   {
     name: 'aws_access_key',
-    pattern: /\b(AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16})\b/g,
+    pattern: /(?<![A-Za-z0-9])(AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16})(?![A-Za-z0-9])/g,
     replacement: '[REDACTED:AWS_ACCESS_KEY]',
   },
   {
     name: 'slack_token',
-    pattern: /\b(xox[baprs]-[A-Za-z0-9-]{16,})\b/g,
+    pattern: /(?<![A-Za-z0-9])(xox[baprs]-[A-Za-z0-9-]{16,})(?![A-Za-z0-9-])/g,
     replacement: '[REDACTED:SLACK_TOKEN]',
   },
   {
     name: 'google_api_key',
-    pattern: /\b(AIza[0-9A-Za-z_-]{35})\b/g,
+    pattern: /(?<![A-Za-z0-9])(AIza[0-9A-Za-z_-]{35})(?![A-Za-z0-9_-])/g,
     replacement: '[REDACTED:GOOGLE_API_KEY]',
   },
   {

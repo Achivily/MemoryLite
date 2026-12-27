@@ -1,8 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MemoryRecord } from '../types.js';
 import type { MemoryLiteDB } from '../storage/database.js';
-import { ensureDirSync } from '../config/paths.js';
 import { sanitizePathSegment } from '../utils/text.js';
 
 function slugify(text: string): string {
@@ -15,14 +15,76 @@ function slugify(text: string): string {
   );
 }
 
-function assertWithinDir(baseDir: string, targetPath: string): void {
+function lstatOrNull(targetPath: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(targetPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Verify every directory segment from `baseDir` down to `targetDir` via lstat (no symlinks,
+ * no non-directory components), creating missing segments safely with owner-private mode.
+ */
+function ensureSafeSubdir(baseDir: string, segments: string[]): string {
+  const resolvedBase = path.resolve(baseDir);
+  const baseStat = lstatOrNull(resolvedBase);
+  if (!baseStat) {
+    fs.mkdirSync(resolvedBase, { recursive: true, mode: 0o700 });
+  } else if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+    throw new Error(`Refused to export into non-directory or symlink root: ${resolvedBase}`);
+  }
+
+  let current = resolvedBase;
+  for (const seg of segments) {
+    const safeSeg = sanitizePathSegment(seg, 'item');
+    current = path.join(current, safeSeg);
+    if (!current.startsWith(`${resolvedBase}${path.sep}`)) {
+      throw new Error(`Refused to write outside export directory: ${current}`);
+    }
+    const st = lstatOrNull(current);
+    if (!st) {
+      fs.mkdirSync(current, { mode: 0o700 });
+    } else if (st.isSymbolicLink() || !st.isDirectory()) {
+      throw new Error(`Refused to traverse symlink or non-directory component: ${current}`);
+    }
+  }
+  return current;
+}
+
+function writeExportFileAtomic(baseDir: string, targetPath: string, content: string): void {
   const resolvedBase = path.resolve(baseDir);
   const resolvedTarget = path.resolve(targetPath);
-  if (resolvedTarget !== resolvedBase && !resolvedTarget.startsWith(`${resolvedBase}${path.sep}`)) {
+  if (!resolvedTarget.startsWith(`${resolvedBase}${path.sep}`)) {
     throw new Error(`Refused to write outside export directory: ${resolvedTarget}`);
   }
-  if (fs.existsSync(resolvedTarget) && fs.lstatSync(resolvedTarget).isSymbolicLink()) {
-    throw new Error(`Refused to overwrite symbolic link: ${resolvedTarget}`);
+  const existing = lstatOrNull(resolvedTarget);
+  if (existing && (existing.isSymbolicLink() || existing.isDirectory())) {
+    throw new Error(`Refused to overwrite symbolic link or directory: ${resolvedTarget}`);
+  }
+  const tmpPath = path.join(
+    path.dirname(resolvedTarget),
+    `.tmp-${process.pid}-${randomBytes(6).toString('hex')}.md`
+  );
+  fs.writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  try {
+    // Re-check target right before rename
+    const recheck = lstatOrNull(resolvedTarget);
+    if (recheck && (recheck.isSymbolicLink() || recheck.isDirectory())) {
+      throw new Error(`Refused to overwrite symbolic link or directory: ${resolvedTarget}`);
+    }
+    fs.renameSync(tmpPath, resolvedTarget);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup errors
+    }
+    throw err;
   }
 }
 
@@ -55,7 +117,7 @@ export function exportMemoriesToMarkdown(
   projectId?: string
 ): { exportedCount: number; files: string[] } {
   const resolvedOut = path.resolve(outDir);
-  ensureDirSync(resolvedOut, 0o755);
+  ensureSafeSubdir(resolvedOut, []);
   const records = db.listMemories({
     projectId,
     includeSuperseded: true,
@@ -64,18 +126,11 @@ export function exportMemoriesToMarkdown(
 
   const files: string[] = [];
   for (const rec of records) {
-    const safeScope = sanitizePathSegment(rec.scope, 'project');
-    const safeKind = sanitizePathSegment(rec.kind, 'fact');
+    const kindDir = ensureSafeSubdir(resolvedOut, [rec.scope, rec.kind]);
     const safeId = sanitizePathSegment(rec.id, 'mem');
-    const kindDir = path.join(resolvedOut, safeScope, safeKind);
-    assertWithinDir(resolvedOut, kindDir);
-    ensureDirSync(kindDir, 0o755);
-
     const filename = `${safeId}-${slugify(rec.title)}.md`;
     const filePath = path.join(kindDir, filename);
-    assertWithinDir(resolvedOut, filePath);
-
-    fs.writeFileSync(filePath, renderMemoryMarkdown(rec), 'utf8');
+    writeExportFileAtomic(resolvedOut, filePath, renderMemoryMarkdown(rec));
     files.push(filePath);
   }
 
@@ -94,8 +149,7 @@ export function exportMemoriesToMarkdown(
     '',
   ];
   const indexPath = path.join(resolvedOut, 'INDEX.md');
-  assertWithinDir(resolvedOut, indexPath);
-  fs.writeFileSync(indexPath, indexLines.join('\n'), 'utf8');
+  writeExportFileAtomic(resolvedOut, indexPath, indexLines.join('\n'));
 
   return { exportedCount: records.length, files };
 }

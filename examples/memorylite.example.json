@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "embedding": {
+    "provider": "local-hash",
+    "dimensions": 512
+  },
+  "proxy": {
+    "mode": "meta",
+    "maxOutputTokens": 1200,
+    "autoCapture": true,
+    "autoRecall": true,
+    "autoRecallMaxTokens": 180,
+    "defaultIdleTimeoutMs": 300000,
+    "defaultCallTimeoutMs": 60000,
+    "defaultPolicy": "allow",
+    "denyPatterns": ["*delete_repository*", "*drop_table*"],
+    "pinnedTools": []
+  },
+  "memory": {
+    "defaultScope": "project",
+    "redactSecrets": true,
+    "dedupThreshold": 0.86,
+    "defaultRecallMaxTokens": 1500
+  },
+  "upstreams": {
+    "github": {
+      "id": "github",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_TOKEN}"
+      },
+      "tags": ["git", "vcs", "pr", "issues"]
+    },
+    "postgres": {
+      "id": "postgres",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres", "${DATABASE_URL}"],
+      "policy": "readonly",
+      "tags": ["database", "sql"]
+    }
+  }
+}

@@ -144,5 +144,16 @@ function buildStructuredPreview(
     '- Or fetch a larger slice with `max_tokens`.'
   );
 
-  return sections.join('\n');
+  const assembled = sections.join('\n');
+  if (estimateTokens(assembled) <= budgetTokens) {
+    return assembled;
+  }
+  // Hard budget clamp for minimal budgets (e.g. 150 tokens): keep header + recall pointer strictly within budget
+  const compactNotice = `[MemoryLite Output Shield] Saved ~${originalTokens} tokens (${lines.length} lines) from \`${toolName}\` as \`${memoryId}\`. Use ml_recall(ids=["${memoryId}"], mode="full", excerpt_query="<kw>").`;
+  const remaining = budgetTokens - estimateTokens(compactNotice) - 8;
+  if (remaining <= 16) {
+    return sliceToTokenBudget(compactNotice, budgetTokens);
+  }
+  const snippet = sliceToTokenBudget(head || text, remaining).trimEnd();
+  return `${compactNotice}\n\n${snippet}`;
 }

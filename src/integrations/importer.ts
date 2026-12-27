@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import type { MemoryLiteConfig, UpstreamServerConfig } from '../types.js';
-import { upsertUpstream } from '../config/store.js';
+import { upsertUpstream, writePrivateFileAtomic } from '../config/store.js';
 
 export type SupportedClientId =
   | 'claude-code'
@@ -171,8 +172,15 @@ export function importFromClientFile(params: {
   let rewritten = false;
 
   if (params.rewriteClient && importedIds.length > 0) {
-    backupFile = `${params.filePath}.memorylite-backup-${Date.now()}.json`;
-    fs.writeFileSync(backupFile, rawContent, 'utf8');
+    backupFile = `${params.filePath}.memorylite-backup-${Date.now()}-${randomBytes(4).toString('hex')}.json`;
+    writePrivateFileAtomic(backupFile, rawContent);
+
+    let originalMode: number | undefined;
+    try {
+      originalMode = fs.statSync(params.filePath).mode & 0o777;
+    } catch {
+      originalMode = undefined;
+    }
 
     const key =
       'mcpServers' in parsed
@@ -190,7 +198,10 @@ export function importFromClientFile(params: {
         },
       },
     };
-    fs.writeFileSync(params.filePath, `${JSON.stringify(updatedClientJson, null, 2)}\n`, 'utf8');
+    writePrivateFileAtomic(params.filePath, `${JSON.stringify(updatedClientJson, null, 2)}\n`);
+    if (originalMode !== undefined) {
+      fs.chmodSync(params.filePath, originalMode);
+    }
     rewritten = true;
   }
 

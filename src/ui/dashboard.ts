@@ -1,50 +1,197 @@
 import http from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { MemoryKind, MemoryScope } from '../types.js';
 import type { MemoryLiteRuntime } from '../proxy/server.js';
+import { VALID_MEMORY_KINDS, VALID_MEMORY_SCOPES } from '../utils/text.js';
+
+const MAX_BODY_BYTES = 1024 * 1024;
+
+class HttpError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'HttpError';
+  }
+}
 
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > 1024 * 1024) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+    let settled = false;
+    const onData = (chunk: Buffer | string) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > MAX_BODY_BYTES) {
+        settled = true;
+        req.off('data', onData);
+        req.resume();
+        reject(new HttpError(413, 'Request body too large'));
         return;
       }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
+      chunks.push(buf);
+    };
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      req.off('data', onData);
       const raw = Buffer.concat(chunks).toString('utf8').trim();
       if (!raw) {
         resolve({});
         return;
       }
       try {
-        resolve(JSON.parse(raw) as Record<string, unknown>);
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(new HttpError(400, 'JSON payload must be an object'));
+          return;
+        }
+        resolve(parsed as Record<string, unknown>);
       } catch {
-        reject(new Error('Invalid JSON payload'));
+        reject(new HttpError(400, 'Invalid JSON payload'));
       }
-    });
-    req.on('error', reject);
+    };
+    const onError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
   });
+}
+
+const COMMON_SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
+function htmlSecurityHeaders(scriptNonce: string): Record<string, string> {
+  return {
+    ...COMMON_SECURITY_HEADERS,
+    'Content-Security-Policy':
+      `default-src 'self'; script-src 'nonce-${scriptNonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'`,
+  };
+}
+
+function normalizeLoopbackBindHost(rawHost: string): string {
+  const trimmed = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (trimmed === 'localhost' || trimmed === '127.0.0.1') {
+    return '127.0.0.1';
+  }
+  if (trimmed === '::1') {
+    return '::1';
+  }
+  throw new Error(
+    `MemoryLite Web Studio only supports loopback hosts (127.0.0.1, localhost, ::1). Refused bind host "${rawHost}".`
+  );
+}
+
+function jsonSecurityHeaders(): Record<string, string> {
+  return {
+    ...COMMON_SECURITY_HEADERS,
+    'Content-Security-Policy':
+      "default-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+  };
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    ...jsonSecurityHeaders(),
   });
   res.end(JSON.stringify(body));
 }
 
-export function renderDashboardHtml(): string {
+function escapeHtmlAttribute(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[c]!);
+}
+
+function parseHostHeader(hostHeader: string | undefined): { hostname: string; port?: string } | null {
+  if (!hostHeader) return null;
+  const value = hostHeader.trim();
+  const v6 = /^\[([0-9a-fA-F:]+)\](?::(\d{1,5}))?$/.exec(value);
+  if (v6) {
+    return { hostname: `[${v6[1]!.toLowerCase()}]`, port: v6[2] };
+  }
+  const m = /^([^:/\s]+)(?::(\d{1,5}))?$/.exec(value);
+  if (!m) return null;
+  return { hostname: m[1]!.toLowerCase(), port: m[2] };
+}
+
+function isAllowedLoopbackHost(hostHeader: string | undefined): boolean {
+  const parsed = parseHostHeader(hostHeader);
+  if (!parsed) return false;
+  if (parsed.port !== undefined) {
+    const p = Number(parsed.port);
+    if (!Number.isInteger(p) || p < 1 || p > 65535) return false;
+  }
+  return (
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '[::1]'
+  );
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === '127.0.0.1' || lower === 'localhost' || lower === '[::1]';
+}
+
+function isAllowedOrigin(originHeader: string, hostHeader: string | undefined): boolean {
+  try {
+    const originUrl = new URL(originHeader);
+    if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') return false;
+    const originHostname = originUrl.hostname.toLowerCase();
+    if (!isLoopbackHostname(originHostname)) return false;
+    const requestHost = parseHostHeader(hostHeader);
+    if (!requestHost) return false;
+    if (requestHost.hostname !== originHostname) return false;
+    const originPort = originUrl.port || (originUrl.protocol === 'https:' ? '443' : '80');
+    const requestPort = requestHost.port ?? '80';
+    return originPort === requestPort;
+  } catch {
+    return false;
+  }
+}
+
+function tokensEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function isWriteMethod(method: string | undefined): boolean {
+  return method === 'POST' || method === 'DELETE' || method === 'PUT' || method === 'PATCH';
+}
+
+function formatHostForUrl(host: string): string {
+  if (host.includes(':') && !host.startsWith('[')) {
+    return `[${host}]`;
+  }
+  return host;
+}
+
+export function renderDashboardHtml(csrfToken = '', scriptNonce = ''): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="ml-csrf" content="${escapeHtmlAttribute(csrfToken)}" />
   <title>MemoryLite Studio — Local-First MCP Proxy & Memory Engine</title>
   <style>
     :root {
@@ -439,9 +586,10 @@ export function renderDashboardHtml(): string {
     </section>
   </main>
 
-  <script>
+  <script nonce="${escapeHtmlAttribute(scriptNonce)}">
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const fmt = (n) => Number(n ?? 0).toLocaleString();
+    const csrfToken = document.querySelector('meta[name="ml-csrf"]')?.getAttribute('content') || '';
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -518,7 +666,7 @@ export function renderDashboardHtml(): string {
         return '<div class="mem-item"><div class="mem-top"><div><span class="pill ' + esc(item.kind) + '">' + esc(item.kind) + '</span> ' +
           '<span class="mem-title">' + esc(item.title) + '</span></div>' +
           '<div><span class="mono" style="margin-right:8px;color:var(--muted)">' + esc(item.id) + '</span>' +
-          '<button class="danger" onclick="deleteMemory(\\'' + esc(item.id) + '\\')">Forget</button></div></div>' +
+          '<button class="danger" type="button" data-delete-id="' + esc(item.id) + '">Forget</button></div></div>' +
           '<div class="mem-summary">' + esc(body) + '</div>' +
           '<div class="signals"><span>scope:' + esc(item.scope) + '</span><span>tokens:' + item.tokenCount + '</span>' +
           (item.score !== undefined ? '<span>score:' + item.score + '</span>' : '') +
@@ -526,11 +674,21 @@ export function renderDashboardHtml(): string {
       }).join('');
     }
 
-    window.deleteMemory = async (id) => {
-      await fetch('/api/memories/' + encodeURIComponent(id), { method: 'DELETE' });
+    async function deleteMemory(id) {
+      await fetch('/api/memories/' + encodeURIComponent(id), {
+        method: 'DELETE',
+        headers: { 'X-MemoryLite-Token': csrfToken },
+      });
       loadSummary();
       runRecall();
-    };
+    }
+
+    document.getElementById('mem-results').addEventListener('click', (e) => {
+      const target = e.target instanceof Element ? e.target.closest('button.danger[data-delete-id]') : null;
+      const id = target?.dataset?.deleteId;
+      if (!id) return;
+      void deleteMemory(id);
+    });
 
     async function loadTools() {
       const q = document.getElementById('tool-query').value.trim();
@@ -594,7 +752,7 @@ export function renderDashboardHtml(): string {
       };
       const res = await fetch('/api/remember', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-MemoryLite-Token': csrfToken },
         body: JSON.stringify(body),
       });
       const data = await res.json();
@@ -614,17 +772,47 @@ export function renderDashboardHtml(): string {
 export async function startDashboardServer(
   runtime: MemoryLiteRuntime,
   options: { host?: string; port?: number } = {}
-): Promise<{ server: http.Server; url: string; close: () => Promise<void> }> {
-  const host = options.host ?? '127.0.0.1';
+): Promise<{ server: http.Server; url: string; csrfToken: string; close: () => Promise<void> }> {
+  const host = normalizeLoopbackBindHost(options.host ?? '127.0.0.1');
   const port = options.port ?? 3848;
-  const html = renderDashboardHtml();
+  const csrfToken = randomBytes(32).toString('hex');
+  const scriptNonce = randomBytes(16).toString('base64');
+  const html = renderDashboardHtml(csrfToken, scriptNonce);
 
   const server = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+      if (!isAllowedLoopbackHost(req.headers.host)) {
+        sendJson(res, 403, { error: 'Forbidden host' });
+        return;
+      }
+
+      if (req.headers.origin !== undefined && !isAllowedOrigin(req.headers.origin, req.headers.host)) {
+        sendJson(res, 403, { error: 'Forbidden origin' });
+        return;
+      }
+
+      if (isWriteMethod(req.method)) {
+        const tokenHeader = req.headers['x-memorylite-token'];
+        if (typeof tokenHeader !== 'string' || !tokensEqual(tokenHeader, csrfToken)) {
+          sendJson(res, 403, { error: 'Invalid or missing CSRF token' });
+          return;
+        }
+      }
+
+      let url: URL;
+      try {
+        url = new URL(req.url ?? '/', `http://${formatHostForUrl(host)}:${port}`);
+      } catch {
+        sendJson(res, 400, { error: 'Invalid request URL' });
+        return;
+      }
 
       if (req.method === 'GET' && url.pathname === '/') {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          ...htmlSecurityHeaders(scriptNonce),
+        });
         res.end(html);
         return;
       }
@@ -645,7 +833,12 @@ export async function startDashboardServer(
 
       if (req.method === 'GET' && url.pathname === '/api/recall') {
         const q = url.searchParams.get('q') ?? undefined;
-        const mode = (url.searchParams.get('mode') as 'index' | 'full' | null) ?? 'index';
+        const modeParam = url.searchParams.get('mode') ?? 'index';
+        if (modeParam !== 'index' && modeParam !== 'full') {
+          sendJson(res, 400, { error: 'Invalid mode: expected "index" or "full"' });
+          return;
+        }
+        const mode: 'index' | 'full' = modeParam;
         const limit = Number(url.searchParams.get('limit') ?? 15);
         const result = await runtime.memory.recall({
           query: q,
@@ -657,17 +850,48 @@ export async function startDashboardServer(
       }
 
       if (req.method === 'POST' && url.pathname === '/api/remember') {
+        const contentType = req.headers['content-type'];
+        if (
+          typeof contentType !== 'string' ||
+          !contentType.toLowerCase().includes('application/json')
+        ) {
+          sendJson(res, 415, { error: 'Content-Type must be application/json' });
+          return;
+        }
+
         const body = await readJsonBody(req);
         const content = typeof body.content === 'string' ? body.content : '';
         if (!content.trim()) {
           sendJson(res, 400, { error: 'content is required' });
           return;
         }
+
+        let kind: MemoryKind | undefined;
+        if (body.kind !== undefined) {
+          if (typeof body.kind !== 'string' || !VALID_MEMORY_KINDS.has(body.kind as MemoryKind)) {
+            sendJson(res, 400, { error: 'Invalid kind' });
+            return;
+          }
+          kind = body.kind as MemoryKind;
+        }
+
+        let scope: MemoryScope | undefined;
+        if (body.scope !== undefined) {
+          if (
+            typeof body.scope !== 'string' ||
+            !VALID_MEMORY_SCOPES.has(body.scope as MemoryScope)
+          ) {
+            sendJson(res, 400, { error: 'Invalid scope' });
+            return;
+          }
+          scope = body.scope as MemoryScope;
+        }
+
         const saved = await runtime.memory.remember({
           content,
           title: typeof body.title === 'string' ? body.title : undefined,
-          kind: typeof body.kind === 'string' ? (body.kind as MemoryKind) : undefined,
-          scope: typeof body.scope === 'string' ? (body.scope as MemoryScope) : undefined,
+          kind,
+          scope,
           tags: Array.isArray(body.tags) ? body.tags.map(String) : undefined,
         });
         sendJson(res, 201, saved);
@@ -675,7 +899,16 @@ export async function startDashboardServer(
       }
 
       if (req.method === 'DELETE' && url.pathname.startsWith('/api/memories/')) {
-        const id = decodeURIComponent(url.pathname.slice('/api/memories/'.length));
+        let id: string;
+        try {
+          id = decodeURIComponent(url.pathname.slice('/api/memories/'.length));
+        } catch (err) {
+          if (err instanceof URIError) {
+            sendJson(res, 400, { error: 'Invalid memory id encoding' });
+            return;
+          }
+          throw err;
+        }
         const deleted = await runtime.memory.forget({ ids: [id] });
         sendJson(res, 200, deleted);
         return;
@@ -696,24 +929,40 @@ export async function startDashboardServer(
 
       sendJson(res, 404, { error: 'Not found' });
     } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      if (err instanceof HttpError) {
+        sendJson(res, err.statusCode, { error: err.message });
+        return;
+      }
+      sendJson(res, 500, { error: 'Internal server error' });
     }
   });
 
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, host, () => resolve());
+    const onError = (err: Error) => reject(err);
+    server.once('error', onError);
+    server.listen(port, host, () => {
+      server.off('error', onError);
+      resolve();
+    });
   });
 
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-  const url = `http://${host}:${actualPort}`;
+  const url = `http://${formatHostForUrl(host)}:${actualPort}`;
 
   return {
     server,
     url,
+    csrfToken,
     close: async () => {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      });
     },
   };
 }

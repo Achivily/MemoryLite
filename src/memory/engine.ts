@@ -92,6 +92,9 @@ export class MemoryEngine {
     let cleanTags = (input.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean);
     let cleanExplicitEntities = (input.entities ?? []).map((e) => e.trim()).filter(Boolean);
     let cleanMetadata = input.metadata;
+    let cleanSourceTool = input.sourceTool
+      ? input.sourceTool.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 96)
+      : undefined;
     let redactedCount = 0;
 
     if (this.config.redactSecrets) {
@@ -108,6 +111,11 @@ export class MemoryEngine {
         const sumRed = redactSecrets(cleanSummary);
         cleanSummary = sumRed.text;
         redactedCount += sumRed.redactedCount;
+      }
+      if (cleanSourceTool) {
+        const toolRed = redactSecrets(cleanSourceTool);
+        cleanSourceTool = toolRed.text.replace(/[^a-zA-Z0-9_.:/-]/g, '_').slice(0, 96);
+        redactedCount += toolRed.redactedCount;
       }
       cleanTags = cleanTags.map((t) => {
         const r = redactSecrets(t);
@@ -219,7 +227,7 @@ export class MemoryEngine {
     const extracted = extractEntitiesFromText(
       `${title}\n${cleanContent}`,
       cleanExplicitEntities,
-      input.sourceTool
+      cleanSourceTool
     );
     const entityNames = extracted.map((e) => e.name);
     // validUntil defaults unsigned relative durations like "14d" into the FUTURE
@@ -237,7 +245,7 @@ export class MemoryEngine {
       tags,
       entities: entityNames,
       source: input.source ?? 'agent',
-      sourceTool: input.sourceTool,
+      sourceTool: cleanSourceTool,
       contentHash,
       tokenCount: estimateTokens(cleanContent),
       importance: clampImportance(input.importance, KIND_DEFAULT_IMPORTANCE[kind]),
@@ -303,9 +311,15 @@ export class MemoryEngine {
           : 5;
     const limit = Math.min(Math.max(Math.trunc(rawLimit), 1), 30);
 
-    // Layer 2: Exact ID fetch
+    // Layer 2: Exact ID fetch (enforcing project/branch isolation)
     if (mode === 'full' && options.ids && options.ids.length > 0) {
-      const records = this.db.getMemoriesByIds(options.ids);
+      const records = this.db
+        .getMemoriesByIds(options.ids)
+        .filter(
+          (r) =>
+            r.scope === 'global' ||
+            (r.projectId === projectId && (r.scope !== 'branch' || r.branch === branch))
+        );
       this.db.touchMemories(
         records.map((r) => r.id),
         now
@@ -313,10 +327,14 @@ export class MemoryEngine {
       return this.packFullRecords(records, maxTokens, options.excerptQuery, projectId);
     }
 
-    // Layer 1: Timeline context around a specific memory ID
+    // Layer 1: Timeline context around a specific memory ID (enforcing project isolation)
     if (mode === 'timeline' && options.aroundId) {
       const pivot = this.db.getMemoryById(options.aroundId);
-      if (!pivot) {
+      if (
+        !pivot ||
+        (pivot.scope !== 'global' &&
+          (pivot.projectId !== projectId || (pivot.scope === 'branch' && pivot.branch !== branch)))
+      ) {
         return {
           mode: 'timeline',
           totalFound: 0,

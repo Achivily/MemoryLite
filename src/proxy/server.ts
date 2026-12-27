@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -160,7 +161,7 @@ export function createMemoryLiteRuntime(
     config.proxy.maxOutputTokens,
     config.memory.redactSecrets
   );
-  const autoMemory = new AutoMemoryMiddleware(memory, db, config.proxy);
+  const autoMemory = new AutoMemoryMiddleware(memory, db, config.proxy, config.memory.redactSecrets);
   const metaTools = buildMetaTools();
   const metaToolsTokenCost = estimateTokens(metaTools);
 
@@ -183,7 +184,18 @@ export function createMemoryLiteRuntime(
   };
 }
 
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
 export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
+  return buildMcpServer(runtime, {});
+}
+
+function buildMcpServer(
+  runtime: MemoryLiteRuntime,
+  telemetry: { lastSchemaCounts?: string }
+): Server {
   const server = new Server(
     { name: 'memorylite', version: '1.0.0' },
     { capabilities: { tools: {} } }
@@ -223,7 +235,8 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
     const baselineTokens = catalog.reduce((sum, t) => sum + t.rawTokens, 0);
     const saved = Math.max(0, baselineTokens - exposedTokens);
 
-    if (saved > 0) {
+    const counts = `${catalog.length}/${exposedTools.length}`;
+    if (saved > 0 && telemetry.lastSchemaCounts !== counts) {
       runtime.db.recordTelemetry({
         eventType: 'schema_proxy_saved',
         projectId: runtime.project.projectId,
@@ -236,6 +249,7 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
       });
     }
 
+    telemetry.lastSchemaCounts = counts;
     return { tools: exposedTools };
   });
 
@@ -284,14 +298,15 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
         args
       );
 
-      const guarded = await runtime.outputGuard.guard({
+      const hasText = result.content.some((block) => block.type === 'text');
+      const guarded = hasText ? await runtime.outputGuard.guard({
         qualifiedToolName: catalogTool.qualifiedName,
         serverId: catalogTool.serverId,
         rawOutput: result.rawText,
         project: runtime.project,
         maxOutputTokens,
         isError: result.isError,
-      });
+      }) : undefined;
 
       const latencyMs = Number((performance.now() - started).toFixed(2));
       runtime.db.recordTelemetry({
@@ -299,12 +314,14 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
         projectId: runtime.project.projectId,
         serverId: catalogTool.serverId,
         toolName: catalogTool.qualifiedName,
-        tokensUsed: guarded.returnedTokens,
+        tokensUsed: guarded?.returnedTokens ?? 0,
         latencyMs,
       });
 
       if (!result.isError) {
-        const safeArgs = redactUnknown(args) as Record<string, unknown>;
+        const safeArgs = runtime.config.memory.redactSecrets
+          ? redactUnknown(args) as Record<string, unknown>
+          : args;
         runtime.db.recordToolInvokeSuccess(catalogTool.qualifiedName, safeArgs);
       }
 
@@ -314,11 +331,11 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
         args,
         outputText: result.rawText,
         isError: result.isError,
-        spilledMemoryId: guarded.memoryId,
+        spilledMemoryId: guarded?.memoryId,
         project: runtime.project,
       });
 
-      let finalText = guarded.text;
+      let finalText = guarded?.text ?? '';
 
       // On errors, surface relevant historical gotchas immediately to help the agent self-heal
       if (result.isError) {
@@ -336,10 +353,19 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
         }
       }
 
-      return {
-        isError: result.isError,
-        content: [{ type: 'text', text: finalText }],
-      };
+      if (hasText && finalText === result.rawText) {
+        return { isError: result.isError, content: result.content };
+      }
+      let hasPendingText = hasText || finalText.length > 0;
+      const content = result.content.flatMap((block) => {
+        if (block.type !== 'text') return [block];
+        if (!hasPendingText) return [];
+        hasPendingText = false;
+        return [{ ...block, text: finalText }];
+      });
+      if (hasPendingText) content.push({ type: 'text', text: finalText });
+
+      return { isError: result.isError, content };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await runtime.autoMemory.captureToolCall({
@@ -364,13 +390,17 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
     if (name === 'ml_discover') {
       const started = performance.now();
       const query = typeof args.query === 'string' ? args.query : '';
-      const serverFilter = typeof args.server === 'string' ? args.server : undefined;
-      const limit = typeof args.limit === 'number' ? args.limit : 8;
+      const serverFilter = typeof args.server === 'string' ? args.server.trim() || undefined : undefined;
+      const limit = finiteNumber(args.limit) ?? 8;
       const includeMemory = args.include_memory !== false;
 
       // Lazy initial catalog hydration if configured upstreams haven't been indexed yet
-      if (runtime.db.listCatalogTools(serverFilter).length === 0 && Object.keys(runtime.config.upstreams).length > 0) {
-        await runtime.upstreams.syncAll({ onlyMissing: true, disconnectAfter: false });
+      if (serverFilter !== undefined) {
+        if (runtime.upstreams.getUpstreamConfig(serverFilter) && runtime.db.listCatalogTools(serverFilter).length === 0) {
+          await runtime.upstreams.syncServer(serverFilter);
+        }
+      } else {
+        await runtime.upstreams.syncAll({ onlyMissing: true });
       }
 
       const tools = await runtime.toolSearch.search({
@@ -458,8 +488,7 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
         args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments)
           ? (args.arguments as Record<string, unknown>)
           : {};
-      const maxOutputTokens =
-        typeof args.max_output_tokens === 'number' ? args.max_output_tokens : undefined;
+      const maxOutputTokens = finiteNumber(args.max_output_tokens);
       return invokeUpstreamTool(toolName, toolArgs, maxOutputTokens);
     }
 
@@ -472,8 +501,8 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
         scope: typeof args.scope === 'string' ? (args.scope as MemoryScope | 'all') : undefined,
         kinds: Array.isArray(args.kinds) ? (args.kinds as MemoryKind[]) : undefined,
         since: typeof args.since === 'string' ? args.since : undefined,
-        limit: typeof args.limit === 'number' ? args.limit : undefined,
-        maxTokens: typeof args.max_tokens === 'number' ? args.max_tokens : undefined,
+        limit: finiteNumber(args.limit),
+        maxTokens: finiteNumber(args.max_tokens),
         excerptQuery: typeof args.excerpt_query === 'string' ? args.excerpt_query : undefined,
       });
       return {
@@ -496,7 +525,7 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
         tags: Array.isArray(args.tags) ? args.tags.map(String) : undefined,
         entities: Array.isArray(args.entities) ? args.entities.map(String) : undefined,
         scope: typeof args.scope === 'string' ? (args.scope as MemoryScope) : undefined,
-        importance: typeof args.importance === 'number' ? args.importance : undefined,
+        importance: finiteNumber(args.importance),
         supersedes: typeof args.supersedes === 'string' ? args.supersedes : undefined,
         validUntil: typeof args.valid_until === 'string' ? args.valid_until : undefined,
       });
@@ -528,7 +557,7 @@ export function createMemoryLiteMcpServer(runtime: MemoryLiteRuntime): Server {
       const action = typeof args.action === 'string' ? args.action : 'status';
 
       if (action === 'brief') {
-        const maxTokens = typeof args.max_tokens === 'number' ? args.max_tokens : 400;
+        const maxTokens = finiteNumber(args.max_tokens) ?? 400;
         const brief = await runtime.memory.buildSessionBrief(runtime.project, maxTokens);
         return {
           content: [{ type: 'text', text: brief.markdown }],
@@ -621,63 +650,134 @@ export async function startStdioProxy(runtime: MemoryLiteRuntime): Promise<Serve
   return server;
 }
 
+function isLoopback(hostname: string): boolean {
+  return ['127.0.0.1', 'localhost', '[::1]'].includes(hostname.toLowerCase());
+}
+
+function sendHttpError(res: http.ServerResponse, status: number, error: string): void {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ error }));
+}
+
 export async function startHttpProxy(
   runtime: MemoryLiteRuntime,
-  options: { host?: string; port?: number } = {}
+  options: { host?: string; port?: number; authToken?: string } = {}
 ): Promise<{ server: http.Server; url: string; close: () => Promise<void> }> {
   const host = options.host ?? '127.0.0.1';
   const port = options.port ?? 3847;
+  const urlHost = host.includes(':') ? `[${host}]` : host;
+  const loopback = isLoopback(urlHost);
+  const token = options.authToken ?? process.env.MEMORYLITE_HTTP_TOKEN;
+  if (token && /\s/.test(token)) {
+    throw new Error('MemoryLite HTTP authentication token must not contain whitespace.');
+  }
+  if (!loopback && !token) {
+    throw new Error('Binding MemoryLite HTTP outside loopback requires an authentication token.');
+  }
+  const expectedToken = token ? Buffer.from(token) : undefined;
+  // HTTP is stateless and creates one MCP server per request. Share the listener's telemetry state.
+  const telemetry = {};
 
   const httpServer = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    let cleanup: (() => Promise<void>) | undefined;
+    try {
+      const authority = req.headersDistinct.host;
+      const origin = req.headersDistinct.origin;
+      const authorization = req.headersDistinct.authorization;
+      if (authority?.length !== 1 || (origin && origin.length !== 1) ||
+          (authorization && authorization.length !== 1)) {
+        sendHttpError(res, 400, 'Invalid request headers.');
+        return;
+      }
 
-    if (url.pathname === '/health' && req.method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
+      let requestOrigin: URL;
+      let url: URL;
+      try {
+        const hostHeader = authority[0]!;
+        if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::[0-9]+)?$/i.test(hostHeader)) {
+          throw new Error('Invalid Host');
+        }
+        requestOrigin = new URL(`http://${hostHeader}`);
+        const target = req.url ?? '/';
+        if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) {
+          throw new Error('Invalid request target');
+        }
+        url = new URL(target, requestOrigin);
+      } catch {
+        sendHttpError(res, 400, 'Invalid request URL or Host.');
+        return;
+      }
+
+      if (loopback && (!isLoopback(requestOrigin.hostname) ||
+          (origin && origin[0] !== requestOrigin.origin))) {
+        sendHttpError(res, 403, 'Host or Origin is forbidden.');
+        return;
+      }
+
+      if (expectedToken) {
+        const supplied = /^Bearer ([^\s]+)$/i.exec(authorization?.[0] ?? '')?.[1];
+        const candidate = Buffer.from(supplied ?? '');
+        if (candidate.length !== expectedToken.length || !timingSafeEqual(candidate, expectedToken)) {
+          res.setHeader('WWW-Authenticate', 'Bearer');
+          sendHttpError(res, 401, 'Unauthorized.');
+          return;
+        }
+      }
+
+      if (url.pathname === '/health' && req.method === 'GET') {
+        const payload = {
           ok: true,
           service: 'memorylite-mcp-proxy',
           project: runtime.project.projectName,
           catalogTools: runtime.db.listCatalogTools().length,
-        })
-      );
-      return;
-    }
-
-    if (url.pathname === '/mcp') {
-      const mcpServer = createMemoryLiteMcpServer(runtime);
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-      });
-      await mcpServer.connect(transport);
-      try {
-        await transport.handleRequest(req, res);
-      } finally {
-        res.on('close', () => {
-          void transport.close();
-          void mcpServer.close();
-        });
+        };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(payload));
+        return;
       }
-      return;
-    }
 
-    res.writeHead(404, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Not found. Use POST /mcp or GET /health.' }));
+      if (url.pathname === '/mcp') {
+        const mcpServer = buildMcpServer(runtime, telemetry);
+        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+        let closed: Promise<void> | undefined;
+        cleanup = () => closed ??= Promise.resolve().then(() => mcpServer.close()).catch(() => {});
+        await mcpServer.connect(transport);
+        res.once('close', cleanup);
+        if (res.destroyed) {
+          await cleanup();
+          return;
+        }
+        await transport.handleRequest(req, res);
+        return;
+      }
+
+      sendHttpError(res, 404, 'Not found. Use POST /mcp or GET /health.');
+    } catch {
+      if (cleanup) await cleanup();
+      if (!res.destroyed && !res.writableEnded) {
+        if (res.headersSent) res.destroy();
+        else sendHttpError(res, 500, 'Internal server error.');
+      }
+    }
   });
 
   await new Promise<void>((resolve, reject) => {
     httpServer.once('error', reject);
-    httpServer.listen(port, host, () => resolve());
+    httpServer.listen(port, host, () => {
+      httpServer.off('error', reject);
+      resolve();
+    });
   });
 
   const addr = httpServer.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-  const boundUrl = `http://${host}:${actualPort}/mcp`;
+  const boundUrl = `http://${urlHost}:${actualPort}/mcp`;
 
   return {
     server: httpServer,
     url: boundUrl,
     close: async () => {
+      httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));
     },
   };

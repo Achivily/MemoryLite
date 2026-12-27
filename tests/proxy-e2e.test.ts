@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +22,34 @@ const TEST_PROJECT: ProjectContext = {
   rootPath: ROOT_DIR,
   branch: 'main',
 };
+
+function rawHttpRequest(
+  host: string,
+  port: number,
+  options: { method?: string; path?: string; headers?: Record<string, string>; body?: string } = {}
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host,
+        port,
+        method: options.method ?? 'GET',
+        path: options.path ?? '/',
+        headers: options.headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+        res.on('end', () =>
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') })
+        );
+      }
+    );
+    req.on('error', reject);
+    if (options.body) req.write(options.body);
+    req.end();
+  });
+}
 
 describe('MemoryLite End-to-End MCP Proxy', () => {
   let tmpDir: string;
@@ -289,6 +318,118 @@ describe('MemoryLite End-to-End MCP Proxy', () => {
       await client.close();
       await httpProxy.close();
       await runtime.close();
+    }
+  });
+
+  it('rejects malicious Host and cross-origin Origin headers on the loopback HTTP proxy', async () => {
+    const cfg = createDefaultConfig();
+    cfg.dbPath = dbPath;
+    const runtime = createMemoryLiteRuntime(cfg, TEST_PROJECT);
+    const httpProxy = await startHttpProxy(runtime, { host: '127.0.0.1', port: 0 });
+    const url = new URL(httpProxy.url);
+    const port = Number(url.port);
+
+    try {
+      const badHost = await rawHttpRequest(url.hostname, port, {
+        path: '/health',
+        headers: { Host: 'evil.com' },
+      });
+      expect(badHost.status).toBe(403);
+
+      const badOrigin = await rawHttpRequest(url.hostname, port, {
+        path: '/health',
+        headers: { Origin: 'https://evil.com' },
+      });
+      expect(badOrigin.status).toBe(403);
+
+      const health = await fetch(httpProxy.url.replace('/mcp', '/health'));
+      expect(health.status).toBe(200);
+    } finally {
+      await httpProxy.close();
+      await runtime.close();
+    }
+  });
+
+  it('refuses non-loopback binding without authToken and enforces Bearer token when configured', async () => {
+    const cfg = createDefaultConfig();
+    cfg.dbPath = dbPath;
+    const runtime = createMemoryLiteRuntime(cfg, TEST_PROJECT);
+
+    try {
+      await expect(
+        startHttpProxy(runtime, { host: '0.0.0.0', port: 0 })
+      ).rejects.toThrow(/requires an authentication token/);
+
+      const httpProxy = await startHttpProxy(runtime, {
+        host: '127.0.0.1',
+        port: 0,
+        authToken: 'test-secret-token',
+      });
+      try {
+        const healthUrl = httpProxy.url.replace('/mcp', '/health');
+        const unauthorized = await fetch(healthUrl);
+        expect(unauthorized.status).toBe(401);
+
+        const authorized = await fetch(healthUrl, {
+          headers: { Authorization: 'Bearer test-secret-token' },
+        });
+        expect(authorized.status).toBe(200);
+      } finally {
+        await httpProxy.close();
+      }
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  it('isolates parent NODE_AUTH_TOKEN from stdio upstreams by default and honors explicit env grants', async () => {
+    const prevNodeAuth = process.env.NODE_AUTH_TOKEN;
+    process.env.NODE_AUTH_TOKEN = 'synth_npm_publish_token_0001';
+
+    const cfg = createDefaultConfig();
+    cfg.dbPath = dbPath;
+    cfg.upstreams = {
+      isolated: {
+        id: 'isolated',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [FIXTURE_SERVER, '--suite', 'postgres', '--count', '1'],
+      },
+      granted: {
+        id: 'granted',
+        transport: 'stdio',
+        command: process.execPath,
+        args: [FIXTURE_SERVER, '--suite', 'postgres', '--count', '1'],
+        env: {
+          NODE_AUTH_TOKEN: '${NODE_AUTH_TOKEN}',
+          ML_EXPLICIT_GRANT: 'granted_ok',
+        },
+      },
+    };
+
+    const runtime = createMemoryLiteRuntime(cfg, TEST_PROJECT);
+    try {
+      const isoRes = await runtime.upstreams.callTool('isolated', 'query_sql', { sql: 'SELECT 1' });
+      const isoParsed = JSON.parse(isoRes.rawText) as {
+        envFlags: { hasNodeAuthToken: boolean; nodeAuthToken: string | null; explicitGrant: string | null };
+      };
+      expect(isoParsed.envFlags.hasNodeAuthToken).toBe(false);
+      expect(isoParsed.envFlags.nodeAuthToken).toBeNull();
+
+      const grantRes = await runtime.upstreams.callTool('granted', 'query_sql', { sql: 'SELECT 1' });
+      const grantParsed = JSON.parse(grantRes.rawText) as {
+        envFlags: { hasNodeAuthToken: boolean; nodeAuthToken: string | null; explicitGrant: string | null };
+      };
+      expect(grantParsed.envFlags.hasNodeAuthToken).toBe(true);
+      expect(grantParsed.envFlags.nodeAuthToken).toBe('synth_npm_publish_token_0001');
+      expect(grantParsed.envFlags.explicitGrant).toBe('granted_ok');
+    } finally {
+      await runtime.close();
+      if (prevNodeAuth === undefined) {
+        delete process.env.NODE_AUTH_TOKEN;
+      } else {
+        process.env.NODE_AUTH_TOKEN = prevNodeAuth;
+      }
     }
   });
 });

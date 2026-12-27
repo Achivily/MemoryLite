@@ -27,8 +27,8 @@ Simulates a realistic engineering setup with 5 upstream MCP servers (`github`, `
 
 | Setup | Exposed Tools | Initial Context Cost | Tokens Saved / Session Turn | Compression |
 | :--- | :---: | :---: | :---: | :---: |
-| Direct MCP Connection (Baseline) | 150 | 45,410 tokens | — | — |
-| **MemoryLite Proxy (`meta` mode)** | **6** | **930 tokens** | **44,480 tokens** | **97.95%** |
+| Direct MCP Connection (Baseline) | 150 | 46,514 tokens | — | — |
+| **MemoryLite Proxy (`meta` mode)** | **6** | **939 tokens** | **45,575 tokens** | **97.98%** |
 
 ---
 
@@ -39,38 +39,49 @@ Simulates an upstream tool (`kubernetes__get_pod_logs`) returning 700 lines (~73
 | Metric | Direct Tool Output | MemoryLite Output Shield |
 | :--- | :---: | :---: |
 | Raw Payload Size | 73,384 bytes | Persisted locally as searchable `artifact` |
-| Context Window Tokens Consumed | 19,244 tokens | **446 tokens** |
-| Tokens Saved in Single Call | — | **18,798 tokens (97.68% reduction)** |
+| Context Window Tokens Consumed | 19,916 tokens | **500 tokens** |
+| Tokens Saved in Single Call | — | **19,416 tokens (97.49% reduction)** |
 | Error Line Visibility | Buried in 700 lines | Extracted immediately into preview + `ml_recall(excerpt_query)` |
 
 ---
 
-## 3. Hybrid Tool Discovery Accuracy & Latency (150-Tool Catalog)
+## 3. Bilingual Hybrid Tool Discovery Accuracy & Latency (150-Tool Catalog)
 
-Evaluates 15 natural-language developer intent queries across all 5 domains (`github`, `postgres`, `kubernetes`, `slack`, `filesystem`).
+Evaluates 20 developer intent queries (15 English + 5 Chinese natural-language queries) across all 5 English MCP domains (`github`, `postgres`, `kubernetes`, `slack`, `filesystem`).
 
 | Metric | Measured Result |
 | :--- | :---: |
 | Catalog Size | 150 tools |
-| Top-1 Accuracy | **93.3%** |
+| Evaluated Queries | 20 (15 EN + 5 ZH) |
+| Top-1 Accuracy | **95.0%** |
 | Top-3 Accuracy | **100.0%** |
-| Mean Reciprocal Rank (MRR) | **0.9667** |
-| P50 Search Latency | **1.45 ms** |
-| P95 Search Latency | **2.69 ms** |
+| Mean Reciprocal Rank (MRR) | **0.9750** |
+| P50 Search Latency | **1.59 ms** |
+| P95 Search Latency | **2.55 ms** |
 
 ---
 
 ## 4. Quad-Hybrid Memory Recall Accuracy & Latency (~300 Memories)
 
-Evaluates recall under noise (285 background worklog records + targeted golden records testing **camelCase code symbols**, **Chinese queries**, **2-hop knowledge graph spreading activation** with zero literal keyword overlap, and **bi-temporal supersession** filtering stale decisions).
+Evaluates 8 dimensions under noise (285 background worklog records + targeted golden records covering **English semantic**, **Chinese gotchas**, **`camelCase` code symbols**, **2-hop knowledge graph spreading activation**, **bi-temporal supersession**, **branch isolation**, **time-range filtering**, and **in-artifact `excerpt_query` extraction**).
 
 | Metric | Measured Result |
 | :--- | :---: |
-| Corpus Size | 291 memories |
+| Corpus Size | 297 memories |
+| Evaluated Dimensions | 8 |
 | Recall@3 | **100.0%** |
 | Recall@5 | **100.0%** |
-| P50 Recall Latency | **2.53 ms** |
-| P95 Recall Latency | **2.92 ms** |
+| P50 Recall Latency | **2.73 ms** |
+| P95 Recall Latency | **3.43 ms** |
+
+---
+
+## 5. Local Storage Throughput & Cold Start
+
+| Metric | Measured Result |
+| :--- | :---: |
+| SQLite WAL Batch Write Throughput | **7,888.2 memories/sec** (285 writes in 36.13 ms) |
+| Cold-Start Runtime Initialization | **1.44 ms** |
 
 ---
 

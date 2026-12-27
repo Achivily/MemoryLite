@@ -15,6 +15,30 @@ const TEST_PROJECT: ProjectContext = {
   branch: 'main',
 };
 
+function makeRecord(id: string, title: string, content: string): MemoryRecord {
+  const now = Date.now();
+  return {
+    id,
+    kind: 'fact',
+    scope: 'project',
+    projectId: TEST_PROJECT.projectId,
+    branch: TEST_PROJECT.branch,
+    title,
+    content,
+    summary: content,
+    tags: [],
+    entities: [],
+    source: 'agent',
+    contentHash: `${id}-hash`,
+    tokenCount: 1,
+    importance: 0.6,
+    accessCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    lastAccessedAt: now,
+  };
+}
+
 describe('Quad-Hybrid Memory Engine', () => {
   let db: MemoryLiteDB;
   let engine: MemoryEngine;
@@ -217,6 +241,116 @@ describe('Quad-Hybrid Memory Engine', () => {
       const exported = exportMemoriesToMarkdown(db, tmpDir, TEST_PROJECT.projectId);
       expect(exported.exportedCount).toBe(3);
       expect(fs.existsSync(path.join(tmpDir, 'INDEX.md'))).toBe(true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rolls back an inner nested transaction without discarding outer writes', () => {
+    const outer = makeRecord('mem_outer', 'Outer survives', 'Outer transaction content.');
+    const inner = makeRecord('mem_inner', 'Inner rolled back', 'Inner transaction content.');
+
+    db.transaction(() => {
+      db.insertMemory(outer);
+      expect(() =>
+        db.transaction(() => {
+          db.insertMemory(inner);
+          throw new Error('inner rollback');
+        })
+      ).toThrow('inner rollback');
+    });
+
+    expect(db.getMemoryById(outer.id)).not.toBeNull();
+    expect(db.getMemoryById(inner.id)).toBeNull();
+  });
+
+  it('stores unsigned validUntil durations in the future so memories remain recallable', async () => {
+    const saved = await engine.remember({
+      kind: 'fact',
+      title: 'Temporary feature flag',
+      content: 'Feature flag TEMP_FLAG_14D stays enabled for the next two weeks.',
+      validUntil: '14d',
+      skipDedup: true,
+    });
+
+    expect(saved.memory.validUntil).toBeGreaterThan(Date.now());
+    const recalled = await engine.recall({ query: 'TEMP_FLAG_14D feature flag', mode: 'index' });
+    expect(recalled.items.map((item) => item.id)).toContain(saved.memory.id);
+  });
+
+  it('cleans up ghost graph entities when a memory is soft-deleted', async () => {
+    const saved = await engine.remember({
+      kind: 'fact',
+      title: 'CheckoutService calls PaymentGateway',
+      content: '`GhostCheckoutService` invokes `GhostPaymentGateway` during settlement.',
+      skipDedup: true,
+    });
+
+    const before = db.getGraphSnapshot(TEST_PROJECT.projectId, 100);
+    expect(before.nodes.length).toBeGreaterThan(0);
+
+    const deleted = await engine.forget({ ids: [saved.memory.id] });
+    expect(deleted.deletedIds).toContain(saved.memory.id);
+
+    const after = db.getGraphSnapshot(TEST_PROJECT.projectId, 100);
+    expect(after.nodes.length).toBeLessThan(before.nodes.length);
+  });
+
+  it('rejects invalid kinds and scopes, escapes multiline titles, and blocks symlink path escapes', async () => {
+    await expect(
+      engine.remember({ content: 'bad kind', kind: 'bogus' as never })
+    ).rejects.toThrow(/Invalid memory kind/);
+    await expect(
+      engine.remember({ content: 'bad scope', scope: 'universe' as never })
+    ).rejects.toThrow(/Invalid memory scope/);
+
+    const saved = await engine.remember({
+      kind: 'fact',
+      title: 'Line one\nLine two',
+      content: 'Export body for multiline title test.',
+      skipDedup: true,
+    });
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-export-sec-'));
+    try {
+      const outDir = path.join(tmpDir, 'export');
+      const exported = exportMemoriesToMarkdown(db, outDir, TEST_PROJECT.projectId);
+      expect(exported.exportedCount).toBe(1);
+      const exportedFile = exported.files[0]!;
+      const markdown = fs.readFileSync(exportedFile, 'utf8');
+      expect(markdown).toContain('# Line one Line two');
+      expect(markdown).not.toContain('# Line one\nLine two');
+
+      const symlinkOutDir = path.join(tmpDir, 'export-symlink');
+      const outsideDir = path.join(tmpDir, 'outside');
+      const outsideFile = path.join(outsideDir, 'escaped.md');
+      const targetDir = path.join(symlinkOutDir, 'project', 'fact');
+      fs.mkdirSync(targetDir, { recursive: true });
+      fs.mkdirSync(outsideDir, { recursive: true });
+      fs.writeFileSync(outsideFile, 'original-content');
+      const targetFile = path.join(targetDir, `${saved.memory.id}-line-one-line-two.md`);
+      fs.symlinkSync(outsideFile, targetFile);
+
+      expect(() => exportMemoriesToMarkdown(db, symlinkOutDir, TEST_PROJECT.projectId)).toThrow(
+        /Refused to overwrite symbolic link/
+      );
+      expect(fs.readFileSync(outsideFile, 'utf8')).toBe('original-content');
+
+      // Intermediate directory symlink must also be refused
+      const midLinkOut = path.join(tmpDir, 'export-mid-link');
+      fs.mkdirSync(midLinkOut, { recursive: true });
+      fs.symlinkSync(outsideDir, path.join(midLinkOut, 'project'));
+      expect(() => exportMemoriesToMarkdown(db, midLinkOut, TEST_PROJECT.projectId)).toThrow(
+        /Refused to traverse symlink/
+      );
+
+      // Dangling symlink at INDEX.md must be refused
+      const idxLinkOut = path.join(tmpDir, 'export-idx-link');
+      fs.mkdirSync(idxLinkOut, { recursive: true });
+      fs.symlinkSync(path.join(outsideDir, 'dangling-index.md'), path.join(idxLinkOut, 'INDEX.md'));
+      expect(() => exportMemoriesToMarkdown(db, idxLinkOut, TEST_PROJECT.projectId)).toThrow(
+        /Refused to overwrite symbolic link/
+      );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

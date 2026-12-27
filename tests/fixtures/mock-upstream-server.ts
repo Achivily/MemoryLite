@@ -205,6 +205,11 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           suite,
           tool: name,
           receivedArgs: args,
+          envFlags: {
+            hasNodeAuthToken: Boolean(process.env.NODE_AUTH_TOKEN),
+            nodeAuthToken: process.env.NODE_AUTH_TOKEN ?? null,
+            explicitGrant: process.env.ML_EXPLICIT_GRANT ?? null,
+          },
           summary: `Executed ${suite}.${name} successfully with verified local state.`,
         }),
       },

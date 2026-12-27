@@ -133,8 +133,8 @@ export function loadConfig(configPath: string = getDefaultConfigPath()): MemoryL
  */
 export function writePrivateFileAtomic(filePath: string, content: string): void {
   ensureDirSync(path.dirname(filePath), 0o700);
-  const tmpPath = `${filePath}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
-  fs.writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600 });
+  const tmpPath = `${filePath}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`;
+  fs.writeFileSync(tmpPath, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   fs.renameSync(tmpPath, filePath);
 }
 
