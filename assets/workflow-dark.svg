@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" role="img" aria-label="Before and After MemoryLite">
+  <defs>
+    <linearGradient id="emerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="872" height="292" rx="18" fill="#0c0c0f" stroke="#27272a" stroke-width="1.2"/>
+
+  <!-- Left: Without MemoryLite -->
+  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#f43f5e" letter-spacing="0.6">BEFORE · DIRECT MCP</text>
+  <rect x="32" y="58" width="384" height="212" rx="14" fill="#141418" stroke="#27272a" stroke-width="1"/>
+
+  <text x="54" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#e4e4e7">Context Window on Turn 1</text>
+  <rect x="54" y="106" width="340" height="24" rx="6" fill="#27272a"/>
+  <rect x="54" y="106" width="320" height="24" rx="6" fill="#f43f5e" fill-opacity="0.82"/>
+  <text x="64" y="122.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#fff">46,514 tokens eaten by 150 tool schemas</text>
+
+  <text x="54" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa">• 73 KB CI log dumps 19,916 tokens into chat</text>
+  <text x="54" y="186" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa">• All MCP servers spawn eagerly at startup</text>
+  <text x="54" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#a1a1aa">• New chat tomorrow? Agent forgets past fixes</text>
+  <text x="54" y="246" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#fb7185">Slow, expensive, and repetitive</text>
+
+  <!-- Arrow -->
+  <path d="M428 164 L452 164" stroke="#52525b" stroke-width="2" stroke-linecap="round"/>
+  <path d="M446 158 L454 164 L446 170" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Right: With MemoryLite -->
+  <text x="468" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#34d399" letter-spacing="0.6">AFTER · WITH MEMORYLITE</text>
+  <rect x="464" y="58" width="384" height="212" rx="14" fill="#101716" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.2"/>
+
+  <text x="486" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f4f4f5">Context Window on Turn 1</text>
+  <rect x="486" y="106" width="340" height="24" rx="6" fill="#1f2928"/>
+  <rect x="486" y="106" width="14" height="24" rx="4" fill="url(#emerald)"/>
+  <text x="510" y="122.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#6ee7b7">939 tokens (6 tiny tools) · 98% saved</text>
+
+  <text x="486" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#d4d4d8">• 73 KB log auto-trimmed to 500-token preview</text>
+  <text x="486" y="186" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#d4d4d8">• Servers wake only when called &amp; sleep when idle</text>
+  <text x="486" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#d4d4d8">• Auto-remembers decisions, bugs &amp; fixes locally</text>
+  <text x="486" y="246" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#34d399">100% local SQLite · 1.26 ms startup · 0 cloud</text>
+</svg>

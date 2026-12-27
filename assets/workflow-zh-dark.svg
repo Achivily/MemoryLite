@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" width="880" height="300" role="img" aria-label="使用 MemoryLite 前后对比">
+  <defs>
+    <linearGradient id="emeraldZh" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="872" height="292" rx="18" fill="#0c0c0f" stroke="#27272a" stroke-width="1.2"/>
+
+  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="14" font-weight="700" fill="#f43f5e">使用前 · 直接挂一堆 MCP</text>
+  <rect x="32" y="58" width="384" height="212" rx="14" fill="#141418" stroke="#27272a" stroke-width="1"/>
+
+  <text x="54" y="92" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="15" font-weight="600" fill="#e4e4e7">还没说话，首轮窗口就被占满</text>
+  <rect x="54" y="106" width="340" height="24" rx="6" fill="#27272a"/>
+  <rect x="54" y="106" width="320" height="24" rx="6" fill="#f43f5e" fill-opacity="0.82"/>
+  <text x="64" y="122.5" font-family="ui-monospace, 'PingFang SC', monospace" font-size="11.5" font-weight="600" fill="#fff">46,514 tokens 被 150 个工具说明吃掉</text>
+
+  <text x="54" y="160" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13.5" fill="#a1a1aa">• 查一次 73 KB 日志，直接灌进 19,916 tokens</text>
+  <text x="54" y="186" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13.5" fill="#a1a1aa">• 一启动就把所有 MCP 子进程全拉起来占内存</text>
+  <text x="54" y="212" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13.5" fill="#a1a1aa">• 第二天新开窗口，昨天踩过的坑 AI 全忘了</text>
+  <text x="54" y="246" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12.5" fill="#fb7185">又慢、又费额度、还得反复教 AI</text>
+
+  <path d="M428 164 L452 164" stroke="#52525b" stroke-width="2" stroke-linecap="round"/>
+  <path d="M446 158 L454 164 L446 170" fill="none" stroke="#52525b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="468" y="42" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="14" font-weight="700" fill="#34d399">使用后 · 接入 MemoryLite</text>
+  <rect x="464" y="58" width="384" height="212" rx="14" fill="#101716" stroke="#10b981" stroke-opacity="0.45" stroke-width="1.2"/>
+
+  <text x="486" y="92" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="15" font-weight="600" fill="#f4f4f5">轻装上阵，用哪个才拿哪个</text>
+  <rect x="486" y="106" width="340" height="24" rx="6" fill="#1f2928"/>
+  <rect x="486" y="106" width="14" height="24" rx="4" fill="url(#emeraldZh)"/>
+  <text x="510" y="122.5" font-family="ui-monospace, 'PingFang SC', monospace" font-size="11.5" font-weight="600" fill="#6ee7b7">仅 939 tokens（6 个入口）· 省下 98%</text>
+
+  <text x="486" y="160" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13.5" fill="#d4d4d8">• 73 KB 日志先存本地，只给 500 tokens 重点预览</text>
+  <text x="486" y="186" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13.5" fill="#d4d4d8">• 用到谁才启动谁，闲置自动关停释放内存</text>
+  <text x="486" y="212" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="13.5" fill="#d4d4d8">• 干活自动记下决定和踩坑，遇到相关问题主动提醒</text>
+  <text x="486" y="246" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12.5" fill="#34d399">纯本机 SQLite · 1.26 ms 启动 · 数据绝不出本机</text>
+</svg>

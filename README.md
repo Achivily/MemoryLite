@@ -1,101 +1,115 @@
-# MemoryLite
+<div align="center">
 
-> **The local-first Progressive MCP Proxy & Zero-Amnesia Memory Engine for AI Coding Agents.**  
-> Cut MCP schema context bloat by **98.0%**, shield your context window from massive tool outputs by **97.5%**, and automatically recall project decisions, gotchas, and multi-hop code relationships in **<3.5ms** — with zero cloud dependencies and zero C++ native builds.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/banner-light.svg">
+  <img alt="MemoryLite" src="./assets/banner-dark.svg" width="840">
+</picture>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Benchmarks](docs/BENCHMARKS.md)
+<br/>
 
-[![CI](https://github.com/Achivily/MemoryLite/actions/workflows/ci.yml/badge.svg)](https://github.com/Achivily/MemoryLite/actions/workflows/ci.yml)
-[![Node >=22.13](https://img.shields.io/badge/node-%3E%3D22.13-brightgreen.svg)](https://nodejs.org)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p>
+  <a href="https://github.com/Achivily/MemoryLite/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Achivily/MemoryLite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status"/>
+  </a>
+  <a href="https://nodejs.org">
+    <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.13"/>
+  </a>
+  <a href="https://www.typescriptlang.org">
+    <img src="https://img.shields.io/badge/TypeScript-Strict%20ESM-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
+  </a>
+  <a href="docs/BENCHMARKS.md">
+    <img src="https://img.shields.io/badge/Context%20Saved-98%25-10b981?style=flat-square" alt="98% Context Saved"/>
+  </a>
+  <a href="#what-it-actually-does">
+    <img src="https://img.shields.io/badge/Storage-Local%20SQLite-0ea5e9?style=flat-square&logo=sqlite&logoColor=white" alt="Local SQLite"/>
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License"/>
+  </a>
+</p>
 
----
+<p>
+  <strong>English</strong> ·
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a>
+</p>
 
-## Why MemoryLite?
-
-Every other tool in the ecosystem solves only **half** the problem:
-
-- **MCP Lazy Proxies** (e.g. `lazy-mcp`, `metamcp`) defer tool schemas, but have **no memory engine** — they cannot capture insights from tool runs, stop massive outputs from blowing up your context, or prevent cross-session amnesia.
-- **Memory MCP Servers** (e.g. `claude-mem`, `memento`, `mcp-memory-service`) store memories, but **are not MCP proxies** — they add *even more* tools to your context window and cannot intercept or protect your other 10 upstream MCP servers.
-
-**MemoryLite unifies both into one local-first gateway** sitting between your AI coding agent (Claude Code, Cursor, Windsurf, Codex, Cline, Antigravity) and all upstream MCP servers:
-
-| Capability | Plain MCP | Lazy MCP Proxy | Memory MCP Server | **MemoryLite** |
-| :--- | :---: | :---: | :---: | :---: |
-| 95%+ MCP Schema Context Reduction (6 Meta-Tools) | ❌ | ✅ | ❌ | ✅ (**97.98% measured**) |
-| Hybrid Pin Mode (Zero extra turn for hot tools) | — | ⚠️ Rare | ❌ | ✅ |
-| Lazy Upstream Subprocess Spawn + Idle RAM Reaping | ❌ | ⚠️ Partial | ❌ | ✅ |
-| **Smart Output Spill Shield** (73KB log → 500 tokens + FTS5) | ❌ | ❌ | ❌ | ✅ (**97.49% saved**) |
-| **Passive Auto-Capture** from Upstream Tool Calls & Errors | ❌ | ❌ | ⚠️ Hooks only | ✅ (Proxy + Hooks) |
-| **Just-in-Time Recall** (Auto-inject gotchas on discover/error) | ❌ | ❌ | ❌ | ✅ |
-| Quad-Hybrid Search (Code/CJK BM25 + Vector + 2-Hop Graph + Decay) | ❌ | ❌ | ⚠️ Partial | ✅ (**<3ms P95**) |
-| 3-Layer Progressive Disclosure (`index` → `timeline` → `full`) | ❌ | ❌ | ⚠️ Partial | ✅ (+ Hard Token Budget) |
-| Bi-Temporal Supersession (Retire stale decisions) | ❌ | ❌ | ⚠️ Rare | ✅ |
-| Built-in Secret Redaction (Keys, JWTs, PEM, DB Passwords) | ❌ | ❌ | ⚠️ Rare | ✅ |
-| Zero Native C++ Compilation (`node:sqlite` WAL + FTS5) | ✅ | ✅ | ❌ Often `node-gyp` | ✅ |
-| Embedded Local Web Studio + Markdown Mirror Export | ❌ | ⚠️ Heavy Docker | ⚠️ Separate server | ✅ (Single binary, 0 Docker) |
-
----
-
-## Verified Benchmarks
-
-Measured locally with `npm run bench` (Node.js v24, built-in `node:sqlite`, zero cloud calls — see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
-
-- **97.98% Schema Context Reduction**: 150 upstream tools across 5 MCP servers shrink from **46,514 tokens → 939 tokens** (saving **45,575 tokens** on every session).
-- **97.49% Output Spill Shield Savings**: A 73 KB CI log shrinks from **19,916 tokens → 500 tokens**, while full text stays searchable locally via `ml_recall(excerpt_query=...)`.
-- **100% Top-3 Bilingual Tool Discovery** across 150 tools (20 EN + ZH queries, Top-1 `95.0%`, MRR `0.9750`, **1.59ms P50 / 2.55ms P95**).
-- **100% Recall@3 & Recall@5** across 8 retrieval dimensions (~300 noisy memories covering English, Chinese, `camelCase` symbols, 2-hop graph links, supersession, branch isolation, time range, and artifact excerpts; **2.73ms P50 / 3.43ms P95**).
-- **7,888 memories/sec** local SQLite WAL batch write throughput & **1.44ms** cold-start runtime initialization.
+</div>
 
 ---
 
-## Quick Start (30 Seconds)
+If you connect 5–10 MCP servers to Claude Code, Cursor, Windsurf, or Codex, two annoying things happen right away:
 
-### 1. Install & Build
-Requires **Node.js >= 22.13** (uses native `node:sqlite` — zero native compilation!).
+1. **Your context window fills up before you type a word.** Loading 150 tool definitions eats ~46,000 tokens on turn one, and a single big CI log or SQL dump can burn another 20,000.
+2. **Your agent forgets everything tomorrow.** Start a fresh chat or hit context compaction, and it forgets the conventions you agreed on and repeats bugs you already fixed.
+
+**MemoryLite sits quietly between your coding agent and all your MCP servers.** Everything runs locally in one SQLite file—no Docker, no cloud account, no native C++ build headaches.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/workflow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/workflow-light.svg">
+  <img alt="Before and After MemoryLite" src="./assets/workflow-dark.svg" width="840">
+</picture>
+</div>
+
+---
+
+## What It Actually Does
+
+- **Keeps tools tucked away until needed.** Instead of dumping 150 tool definitions into every prompt, MemoryLite shows your agent 6 tiny tools (`~939 tokens` total). Your agent searches for a tool only when a task calls for it.
+- **Starts MCP servers lazily, sleeps them when idle.** Tool lists are cached locally in SQLite. Upstream servers only start when actually invoked and shut down automatically after being idle.
+- **Protects your chat from huge outputs.** When a tool returns a 70 KB log or huge search dump, MemoryLite saves the full text locally and sends back a short preview (head, tail, and error lines) plus a handle so the agent can search inside it on demand.
+- **Remembers as you work.** Tool errors, architectural decisions, and project quirks are captured and linked to files and symbols automatically. Next time the agent searches for a tool or hits a related error, relevant notes pop up right away.
+- **Redacts secrets before saving.** API keys, GitHub tokens, JWTs, private keys, and database passwords are stripped automatically before anything touches disk.
+
+---
+
+## Quick Start
+
+Requires **Node.js 22.13+** (uses Node's built-in `node:sqlite`, so `npm install` needs zero native compilers).
+
+### 1. Install
 
 ```bash
 git clone https://github.com/Achivily/MemoryLite.git
 cd MemoryLite
 npm install && npm run build
-npm link   # exposes the global `memorylite` CLI
+npm link
 ```
 
-### 2. Initialize & Import Your Existing MCP Servers
-MemoryLite can automatically discover your existing Claude Code, Cursor, Windsurf, Claude Desktop, or Antigravity MCP configs:
+### 2. Import your existing MCP servers
+
+MemoryLite automatically detects configs from Claude Code, Cursor, Windsurf, Claude Desktop, and Antigravity:
 
 ```bash
-# Initialize ~/.memorylite/config.json & SQLite WAL database
-memorylite init
-
-# Preview discovered MCP servers (dry-run)
-memorylite import
-
-# Import all upstreams & rewrite client config to route through MemoryLite (creates automatic backups!)
-memorylite import --apply
-
-# Index all upstream tool schemas into local SQLite (upstreams stay idle until invoked)
-memorylite sync
+memorylite init            # creates ~/.memorylite/config.json & SQLite DB
+memorylite import          # preview what it found (changes nothing yet)
+memorylite import --apply  # migrates servers & saves a timestamped backup first
+memorylite sync            # caches all tool lists locally
 ```
 
-Or add upstream servers manually:
+Prefer adding servers manually?
 
 ```bash
-# Stdio MCP server
+# Local stdio MCP server
 memorylite add github -- npx -y @modelcontextprotocol/server-github
 
-# Read-only protected Postgres MCP server
+# Read-only guard for databases (blocks write/drop tools)
 memorylite add postgres --policy readonly -- npx -y @modelcontextprotocol/server-postgres "$DATABASE_URL"
 
-# Remote Streamable HTTP / SSE MCP server
+# Remote HTTP / SSE MCP server
 memorylite add linear --url https://mcp.linear.app/sse
 
 memorylite sync
 ```
 
-### 3. Connect Your AI Coding Agent
+### 3. Point your AI coding agent to MemoryLite
 
-Add **only one** MCP entry to Claude Code, Cursor, Windsurf, Codex, Cline, or Antigravity:
+If you didn't use `memorylite import --apply`, add this single entry to your agent's MCP config:
 
 ```json
 {
@@ -108,123 +122,131 @@ Add **only one** MCP entry to Claude Code, Cursor, Windsurf, Codex, Cline, or An
 }
 ```
 
-Want multiple agents to share one warm gateway daemon? Run Streamable HTTP mode:
+That's it. Next time you open your coding agent, it connects through MemoryLite automatically.
 
-```bash
-memorylite serve --transport http --port 3847
-# Endpoint: http://127.0.0.1:3847/mcp
-```
+---
 
-### 4. Install Anti-Amnesia Lifecycle Hooks (Optional, Recommended)
+## Helpful Extras
 
-Automatically inject a `<400`-token project brief at `SessionStart` and auto-checkpoint context right before `PreCompact`:
-
-```bash
-memorylite hooks install --agent claude-code
-# or portable shell hook for Cursor / other agents:
-memorylite hooks install --agent generic
-```
-
-### 5. Launch the Local Web Studio
-
-Inspect live token savings, test Quad-Hybrid memory recall, browse the tool catalog, and visualize your local knowledge graph at `http://127.0.0.1:3848`:
+### Local Dashboard (`memorylite ui`)
+Open a clean local web view at `http://127.0.0.1:3848` to see how many tokens you've saved, test memory search, browse cached tools, and inspect your project's entity graph.
 
 ```bash
 memorylite ui
 ```
 
+### Anti-Amnesia Hooks (Claude Code & others)
+Automatically inject a short `<400`-token project summary when a new session starts, and save a checkpoint right before context compaction:
+
+```bash
+memorylite hooks install --agent claude-code
+# or generate a portable shell hook for Cursor / other tools:
+memorylite hooks install --agent generic
+```
+
+### Readable Markdown Backup
+Want to read or version-control your project memories as normal files?
+
+```bash
+memorylite export --dir ./memories
+```
+
 ---
 
-## The 6 Meta-Tools Exposed to Your Agent
+## Benchmarks
 
-| Tool | Purpose |
+Every number below is measured locally on this repo—run `npm run bench` anytime to verify on your own machine ([full report](docs/BENCHMARKS.md)):
+
+| Scenario | Without MemoryLite | With MemoryLite | Improvement |
+| :--- | :---: | :---: | :---: |
+| 150 tools across 5 MCP servers (Turn 1) | 46,514 tokens | **939 tokens** | **97.98% smaller** |
+| 73 KB CI failure log returned by a tool | 19,916 tokens | **500 tokens** | **97.49% smaller** |
+| Finding the right tool (20 EN + ZH queries / 150 tools) | — | **100% Top-3** (`95%` Top-1) | **2.35 ms P95** |
+| Recalling project memories (8 tests / ~300 records) | — | **100% Recall@3** | **3.05 ms P95** |
+| Local SQLite write speed & cold start | — | **8,294 writes/s** | **1.26 ms startup** |
+
+---
+
+## The 6 Tools Your Agent Sees
+
+| Tool | What the agent uses it for |
 | :--- | :--- |
-| `ml_discover` | Search proxied MCP tools on demand without loading schemas **and** automatically surface compact related project memories (JIT Recall). |
-| `ml_inspect` | Load the compacted JSON schema, last successful argument pattern, and tool-specific gotchas for one specific tool. |
-| `ml_invoke` | Policy-checked execution with lazy upstream spawn, automatic **Output Spill Shield**, passive **Auto-Capture**, and error-triggered past gotcha hints. |
-| `ml_recall` | 3-layer progressive memory retrieval (`index` → `timeline` → `full`) with `excerpt_query` and hard `max_tokens` budget enforcement. |
-| `ml_remember` | Save `decision`, `gotcha`, `fact`, `procedure`, `preference`, or `task` memories with automatic secret redaction, deduplication, entity graph linking, and `supersedes` conflict evolution. |
-| `ml_session` | `brief` (ultra-compact `<400`-token startup summary), `checkpoint` (pre-compaction snapshot), `status` (live token telemetry & upstream health), or `forget`. |
+| `ml_discover` | Search for tools by intent (English or Chinese) and get related past notes at the same time. |
+| `ml_inspect` | Read the exact input parameters for one specific tool before calling it. |
+| `ml_invoke` | Run the tool (starts the upstream server on demand, guards against huge outputs, remembers useful results). |
+| `ml_recall` | Search memories as short titles first, inspect nearby timeline events, or expand a specific record/log snippet. |
+| `ml_remember` | Save a decision, gotcha, preference, or task—and optionally mark an older decision as outdated. |
+| `ml_session` | Grab a short startup summary, save a checkpoint, view token savings, or delete memories. |
 
 ---
 
-## Configuration (`~/.memorylite/config.json`)
+<details>
+<summary><strong>Advanced options: Hybrid mode, HTTP gateway, Ollama embeddings & CLI reference</strong></summary>
+
+### Keep favorite tools pinned (`hybrid` mode)
+Want 2–3 everyday tools exposed directly without an extra search step, while keeping the other 140 lazy?
+
+```bash
+memorylite serve --mode hybrid
+```
+
+Add tool names to `proxy.pinnedTools` in `~/.memorylite/config.json` (e.g. `["github__create_pull_request"]`).
+
+### Share one gateway across multiple agents (HTTP mode)
+```bash
+memorylite serve --transport http --port 3847
+# MCP endpoint: http://127.0.0.1:3847/mcp
+# If binding beyond localhost, pass --token <secret>
+```
+
+### Optional local Ollama / OpenAI-compatible embeddings
+MemoryLite works 100% offline out of the box with zero downloads. To pair it with Ollama (`nomic-embed-text`, `bge-m3`, etc.), update `~/.memorylite/config.json`:
 
 ```json
 {
-  "version": 1,
   "embedding": {
-    "provider": "local-hash",
-    "dimensions": 512
-  },
-  "proxy": {
-    "mode": "meta",
-    "maxOutputTokens": 1200,
-    "autoCapture": true,
-    "autoRecall": true,
-    "autoRecallMaxTokens": 180,
-    "defaultIdleTimeoutMs": 300000,
-    "defaultPolicy": "allow",
-    "denyPatterns": ["*delete_repository*", "*drop_table*"],
-    "pinnedTools": []
-  },
-  "memory": {
-    "defaultScope": "project",
-    "redactSecrets": true,
-    "dedupThreshold": 0.86,
-    "defaultRecallMaxTokens": 1500
-  },
-  "upstreams": {}
+    "provider": "ollama",
+    "baseUrl": "http://127.0.0.1:11434",
+    "model": "nomic-embed-text"
+  }
 }
 ```
 
-### Optional Neural Embedding Upgrade
-Out of the box, MemoryLite uses its zero-dependency `local-hash-512` embedder (sub-millisecond, 100% offline). To upgrade to local Ollama or any OpenAI-compatible embedding model (with automatic offline fallback):
-
-```json
-"embedding": {
-  "provider": "ollama",
-  "baseUrl": "http://127.0.0.1:11434",
-  "model": "nomic-embed-text"
-}
+### Full CLI cheat sheet
+```bash
+memorylite init                       # Create config & local SQLite database
+memorylite import [--apply]           # Scan & migrate Claude / Cursor / Windsurf / Antigravity
+memorylite add <id> -- <cmd...>       # Register a stdio MCP server
+memorylite add <id> --url <url>       # Register an HTTP / SSE MCP server
+memorylite remove <id>                # Remove an upstream server
+memorylite list                       # List servers and cached tool counts
+memorylite sync [serverId]            # Refresh cached tool schemas
+memorylite serve [--transport http]   # Start the MCP proxy (stdio by default)
+memorylite remember "<text>"          # Save a note from the terminal
+memorylite recall "<query>"           # Search memories from the terminal
+memorylite brief                      # Print a compact startup brief
+memorylite export --dir ./memories    # Export readable Markdown files
+memorylite hooks install              # Install SessionStart & PreCompact hooks
+memorylite stats                      # Show cumulative token savings
+memorylite ui                         # Launch local dashboard (127.0.0.1:3848)
+memorylite doctor                     # Check Node, SQLite FTS5, and config health
 ```
+
+</details>
 
 ---
 
-## CLI Reference
+## Development
 
 ```bash
-memorylite init                     # Create config & SQLite WAL DB
-memorylite import [--apply]         # Discover & migrate existing MCP configs (with backup)
-memorylite add <id> -- <cmd...>     # Add stdio upstream MCP server
-memorylite add <id> --url <url>     # Add HTTP/SSE upstream MCP server
-memorylite remove <id>              # Remove upstream MCP server
-memorylite list                     # Show configured upstreams & cached tools
-memorylite sync [serverId]          # Refresh offline tool catalog index
-memorylite serve [--transport http] # Run MCP proxy (stdio default, or Streamable HTTP)
-memorylite remember "<text>"        # Save memory from terminal
-memorylite recall "<query>"         # Query memory from terminal
-memorylite brief                    # Print <400-token project brief
-memorylite export --dir ./memories  # Export human-readable Markdown mirror + INDEX.md
-memorylite hooks install            # Install SessionStart & PreCompact anti-amnesia hooks
-memorylite stats                    # Print cumulative token savings telemetry
-memorylite ui [--port 3848]         # Launch local Web Studio dashboard
-memorylite doctor                   # Verify Node.js, SQLite WAL, FTS5, and config health
+npm run typecheck   # TypeScript strict check
+npm run build       # Build dist/ and CLI binary
+npm test            # 35 unit, security, and real stdio/HTTP E2E tests
+npm run bench       # Run local benchmark suite
 ```
 
----
-
-## Development & Verification
-
-```bash
-npm run typecheck   # Strict TypeScript checking
-npm run build       # Compile ESM dist + CLI binary
-npm test            # Unit + integration + real multi-upstream Stdio & HTTP E2E tests
-npm run bench       # Reproducible compression, spill-shield, accuracy, and latency benchmarks
-```
-
----
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for internals, [SECURITY.md](SECURITY.md) for the security model, and [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to contribute.
 
 ## License
 
-[MIT](LICENSE) © 2026 VeyFlux (Achivily)
+[MIT](LICENSE) © 2026 VeyFlux
