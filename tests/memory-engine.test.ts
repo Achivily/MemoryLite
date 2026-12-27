@@ -357,7 +357,8 @@ describe('Quad-Hybrid Memory Engine', () => {
   });
 
   it('redacts long sourceTool before truncation on create & merge, and isolates branch neighbors in timeline recall', async () => {
-    const longSecretTool = `${'prefix_'.repeat(16)}sk-proj-longtoolsecretvalue9876543210`;
+    // 84-char prefix + secret straddles the 96-char truncation boundary to prove redact-before-truncate
+    const longSecretTool = `${'prefix_'.repeat(12)}sk-proj-boundarysecretvalue9876543210`;
     const first = await engine.remember({
       kind: 'observation',
       title: 'Merge redaction check',
@@ -365,8 +366,9 @@ describe('Quad-Hybrid Memory Engine', () => {
       sourceTool: longSecretTool,
       metadata: { secretToken: 'meta-secret-never-store', ok: true },
     });
-    expect(first.memory.sourceTool).not.toContain('longtoolsecretvalue9876543210');
-    expect(first.memory.entities.join(' ')).not.toContain('longtoolsecretvalue9876543210');
+    expect(first.memory.sourceTool).not.toContain('boundarysecretvalue');
+    expect(first.memory.sourceTool).not.toContain('sk-proj-');
+    expect(first.memory.entities.join(' ')).not.toContain('boundarysecretvalue');
     expect(JSON.stringify(first.memory.metadata ?? {})).not.toContain('meta-secret-never-store');
 
     const merged = await engine.remember({
@@ -377,12 +379,28 @@ describe('Quad-Hybrid Memory Engine', () => {
       sourceTool: longSecretTool,
     });
     expect(merged.action).toBe('merged');
-    expect(merged.memory.entities.join(' ')).not.toContain('longtoolsecretvalue9876543210');
+    expect(merged.memory.entities.join(' ')).not.toContain('boundarysecretvalue');
     expect(
-      db.searchMemoriesFts('"longtoolsecretvalue9876543210"', { projectId: TEST_PROJECT.projectId }).length
+      db.searchMemoriesFts('"boundarysecretvalue9876543210"', { projectId: TEST_PROJECT.projectId }).length
     ).toBe(0);
 
-    // Cross-branch timeline isolation
+    // Cross-branch timeline isolation on BOTH before and after sides (and when branch is blank/undefined)
+    const otherBranchBefore = await engine.remember({
+      kind: 'checkpoint',
+      scope: 'branch',
+      branch: 'feature/private-exp',
+      title: 'Private branch before pivot',
+      content: 'Branch-only note before pivot that must not appear in main timeline.',
+      skipDedup: true,
+    });
+    const mainBefore = await engine.remember({
+      kind: 'checkpoint',
+      scope: 'branch',
+      branch: 'main',
+      title: 'Main branch before pivot',
+      content: 'Visible before-neighbor on main branch.',
+      skipDedup: true,
+    });
     const mainPivot = await engine.remember({
       kind: 'fact',
       scope: 'project',
@@ -391,20 +409,20 @@ describe('Quad-Hybrid Memory Engine', () => {
       content: 'Shared timeline pivot on main branch.',
       skipDedup: true,
     });
-    const otherBranchSecret = await engine.remember({
+    const otherBranchAfter = await engine.remember({
       kind: 'checkpoint',
       scope: 'branch',
       branch: 'feature/private-exp',
-      title: 'Private branch checkpoint',
-      content: 'Branch-only note that must not appear in main timeline.',
+      title: 'Private branch after pivot',
+      content: 'Branch-only note after pivot that must not appear in main timeline.',
       skipDedup: true,
     });
-    const mainNeighbor = await engine.remember({
+    const mainAfter = await engine.remember({
       kind: 'checkpoint',
       scope: 'branch',
       branch: 'main',
-      title: 'Main branch neighbor',
-      content: 'Visible neighbor on main branch.',
+      title: 'Main branch after pivot',
+      content: 'Visible after-neighbor on main branch.',
       skipDedup: true,
     });
 
@@ -415,8 +433,19 @@ describe('Quad-Hybrid Memory Engine', () => {
       limit: 10,
     });
     const ids = timeline.items.map((i) => i.id);
+    expect(ids).toContain(mainBefore.memory.id);
     expect(ids).toContain(mainPivot.memory.id);
-    expect(ids).toContain(mainNeighbor.memory.id);
-    expect(ids).not.toContain(otherBranchSecret.memory.id);
+    expect(ids).toContain(mainAfter.memory.id);
+    expect(ids).not.toContain(otherBranchBefore.memory.id);
+    expect(ids).not.toContain(otherBranchAfter.memory.id);
+
+    // Direct DB call with blank/undefined branch must return ONLY non-branch records
+    const blankBranchChain = db.getTimelineAround(mainPivot.memory, 5, 5, '   ');
+    const blankIds = blankBranchChain.map((m) => m.id);
+    expect(blankIds).toContain(mainPivot.memory.id);
+    expect(blankIds).not.toContain(mainBefore.memory.id);
+    expect(blankIds).not.toContain(mainAfter.memory.id);
+    expect(blankIds).not.toContain(otherBranchBefore.memory.id);
+    expect(blankIds).not.toContain(otherBranchAfter.memory.id);
   });
 });

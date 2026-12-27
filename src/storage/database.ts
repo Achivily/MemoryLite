@@ -682,31 +682,42 @@ export class MemoryLiteDB {
     afterCount = 4,
     branch?: string
   ): MemoryRecord[] {
-    const branchClause = branch ? ` AND (scope != 'branch' OR branch = ?)` : '';
-    const beforeParams = branch
-      ? [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, branch, beforeCount]
-      : [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, beforeCount];
-    const afterParams = branch
-      ? [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, branch, afterCount]
-      : [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, afterCount];
+    // Always enforce branch visibility; bind NULL when branch is absent/blank so branch-scoped records never leak
+    const normalizedBranch = branch?.trim() ? branch.trim() : null;
 
     const before = this.db
       .prepare(
         `SELECT * FROM memories
          WHERE deleted_at IS NULL AND project_id = ?
-           AND (created_at < ? OR (created_at = ? AND id < ?))${branchClause}
+           AND (created_at < ? OR (created_at = ? AND id < ?))
+           AND (scope != 'branch' OR branch = ?)
          ORDER BY created_at DESC, id DESC LIMIT ?`
       )
-      .all(...beforeParams) as unknown as MemoryRow[];
+      .all(
+        pivot.projectId,
+        pivot.createdAt,
+        pivot.createdAt,
+        pivot.id,
+        normalizedBranch,
+        beforeCount
+      ) as unknown as MemoryRow[];
 
     const after = this.db
       .prepare(
         `SELECT * FROM memories
          WHERE deleted_at IS NULL AND project_id = ?
-           AND (created_at > ? OR (created_at = ? AND id > ?))${branchClause}
+           AND (created_at > ? OR (created_at = ? AND id > ?))
+           AND (scope != 'branch' OR branch = ?)
          ORDER BY created_at ASC, id ASC LIMIT ?`
       )
-      .all(...afterParams) as unknown as MemoryRow[];
+      .all(
+        pivot.projectId,
+        pivot.createdAt,
+        pivot.createdAt,
+        pivot.id,
+        normalizedBranch,
+        afterCount
+      ) as unknown as MemoryRow[];
 
     return [
       ...before.reverse().map((r) => this.rowToMemory(r)),
