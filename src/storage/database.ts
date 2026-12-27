@@ -676,24 +676,37 @@ export class MemoryLiteDB {
     }));
   }
 
-  getTimelineAround(pivot: MemoryRecord, beforeCount = 4, afterCount = 4): MemoryRecord[] {
+  getTimelineAround(
+    pivot: MemoryRecord,
+    beforeCount = 4,
+    afterCount = 4,
+    branch?: string
+  ): MemoryRecord[] {
+    const branchClause = branch ? ` AND (scope != 'branch' OR branch = ?)` : '';
+    const beforeParams = branch
+      ? [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, branch, beforeCount]
+      : [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, beforeCount];
+    const afterParams = branch
+      ? [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, branch, afterCount]
+      : [pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, afterCount];
+
     const before = this.db
       .prepare(
         `SELECT * FROM memories
          WHERE deleted_at IS NULL AND project_id = ?
-           AND (created_at < ? OR (created_at = ? AND id < ?))
+           AND (created_at < ? OR (created_at = ? AND id < ?))${branchClause}
          ORDER BY created_at DESC, id DESC LIMIT ?`
       )
-      .all(pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, beforeCount) as unknown as MemoryRow[];
+      .all(...beforeParams) as unknown as MemoryRow[];
 
     const after = this.db
       .prepare(
         `SELECT * FROM memories
          WHERE deleted_at IS NULL AND project_id = ?
-           AND (created_at > ? OR (created_at = ? AND id > ?))
+           AND (created_at > ? OR (created_at = ? AND id > ?))${branchClause}
          ORDER BY created_at ASC, id ASC LIMIT ?`
       )
-      .all(pivot.projectId, pivot.createdAt, pivot.createdAt, pivot.id, afterCount) as unknown as MemoryRow[];
+      .all(...afterParams) as unknown as MemoryRow[];
 
     return [
       ...before.reverse().map((r) => this.rowToMemory(r)),

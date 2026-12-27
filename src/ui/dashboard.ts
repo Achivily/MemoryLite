@@ -776,8 +776,6 @@ export async function startDashboardServer(
   const host = normalizeLoopbackBindHost(options.host ?? '127.0.0.1');
   const port = options.port ?? 3848;
   const csrfToken = randomBytes(32).toString('hex');
-  const scriptNonce = randomBytes(16).toString('base64');
-  const html = renderDashboardHtml(csrfToken, scriptNonce);
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -808,12 +806,14 @@ export async function startDashboardServer(
       }
 
       if (req.method === 'GET' && url.pathname === '/') {
+        const requestNonce = randomBytes(16).toString('base64');
+        const pageHtml = renderDashboardHtml(csrfToken, requestNonce);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
-          ...htmlSecurityHeaders(scriptNonce),
+          ...htmlSecurityHeaders(requestNonce),
         });
-        res.end(html);
+        res.end(pageHtml);
         return;
       }
 

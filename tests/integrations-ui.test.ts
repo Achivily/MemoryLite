@@ -146,6 +146,7 @@ describe('Client Importer, Anti-Amnesia Hooks, CLI & Web Studio', () => {
       expect(stored?.content).not.toContain('synth-cred-never-store');
       expect(stored?.content).not.toContain('synth-passphrase-never-store');
       expect(stored?.sourceTool).not.toContain('syntheticsecretvalue1234567890');
+      expect(JSON.stringify(stored?.metadata ?? {})).not.toContain('synth-cred-never-store');
       const ftsLeak = runtime.db.searchMemoriesFts('"synth" OR "syntheticsecretvalue1234567890"', {
         projectId: TEST_PROJECT.projectId,
       });
@@ -256,10 +257,20 @@ describe('Client Importer, Anti-Amnesia Hooks, CLI & Web Studio', () => {
       expect(htmlRes.headers.get('x-content-type-options')).toBe('nosniff');
       expect(htmlRes.headers.get('x-frame-options')).toBe('DENY');
       const csp = htmlRes.headers.get('content-security-policy') ?? '';
-      expect(csp).toContain("script-src 'nonce-");
+      const nonceMatch1 = /script-src 'nonce-([^']+)'/.exec(csp);
+      expect(nonceMatch1).not.toBeNull();
       expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
       const html = await htmlRes.text();
+      expect(html).toContain(`<script nonce="${nonceMatch1![1]}">`);
       expect(html).not.toMatch(/\sonclick\s*=/i);
+
+      // Consecutive GET / must issue a fresh per-response nonce
+      const htmlRes2 = await fetch(studio.url);
+      const csp2 = htmlRes2.headers.get('content-security-policy') ?? '';
+      const nonceMatch2 = /script-src 'nonce-([^']+)'/.exec(csp2);
+      expect(nonceMatch2).not.toBeNull();
+      expect(nonceMatch2![1]).not.toBe(nonceMatch1![1]);
+      expect(await htmlRes2.text()).toContain(`<script nonce="${nonceMatch2![1]}">`);
       const tokenMatch = /<meta name="ml-csrf" content="([^"]+)"/.exec(html);
       expect(tokenMatch).not.toBeNull();
       const csrfToken = tokenMatch![1]!;

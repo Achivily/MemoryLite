@@ -355,4 +355,68 @@ describe('Quad-Hybrid Memory Engine', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('redacts long sourceTool before truncation on create & merge, and isolates branch neighbors in timeline recall', async () => {
+    const longSecretTool = `${'prefix_'.repeat(16)}sk-proj-longtoolsecretvalue9876543210`;
+    const first = await engine.remember({
+      kind: 'observation',
+      title: 'Merge redaction check',
+      content: 'Observed database latency spike during checkout batch job.',
+      sourceTool: longSecretTool,
+      metadata: { secretToken: 'meta-secret-never-store', ok: true },
+    });
+    expect(first.memory.sourceTool).not.toContain('longtoolsecretvalue9876543210');
+    expect(first.memory.entities.join(' ')).not.toContain('longtoolsecretvalue9876543210');
+    expect(JSON.stringify(first.memory.metadata ?? {})).not.toContain('meta-secret-never-store');
+
+    const merged = await engine.remember({
+      kind: 'observation',
+      title: 'Merge redaction check',
+      content: 'Observed database latency spike during checkout batch job!',
+      tags: ['merged-tag'],
+      sourceTool: longSecretTool,
+    });
+    expect(merged.action).toBe('merged');
+    expect(merged.memory.entities.join(' ')).not.toContain('longtoolsecretvalue9876543210');
+    expect(
+      db.searchMemoriesFts('"longtoolsecretvalue9876543210"', { projectId: TEST_PROJECT.projectId }).length
+    ).toBe(0);
+
+    // Cross-branch timeline isolation
+    const mainPivot = await engine.remember({
+      kind: 'fact',
+      scope: 'project',
+      branch: 'main',
+      title: 'Shared project pivot',
+      content: 'Shared timeline pivot on main branch.',
+      skipDedup: true,
+    });
+    const otherBranchSecret = await engine.remember({
+      kind: 'checkpoint',
+      scope: 'branch',
+      branch: 'feature/private-exp',
+      title: 'Private branch checkpoint',
+      content: 'Branch-only note that must not appear in main timeline.',
+      skipDedup: true,
+    });
+    const mainNeighbor = await engine.remember({
+      kind: 'checkpoint',
+      scope: 'branch',
+      branch: 'main',
+      title: 'Main branch neighbor',
+      content: 'Visible neighbor on main branch.',
+      skipDedup: true,
+    });
+
+    const timeline = await engine.recall({
+      aroundId: mainPivot.memory.id,
+      mode: 'timeline',
+      branch: 'main',
+      limit: 10,
+    });
+    const ids = timeline.items.map((i) => i.id);
+    expect(ids).toContain(mainPivot.memory.id);
+    expect(ids).toContain(mainNeighbor.memory.id);
+    expect(ids).not.toContain(otherBranchSecret.memory.id);
+  });
 });

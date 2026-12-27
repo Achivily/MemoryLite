@@ -92,9 +92,7 @@ export class MemoryEngine {
     let cleanTags = (input.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean);
     let cleanExplicitEntities = (input.entities ?? []).map((e) => e.trim()).filter(Boolean);
     let cleanMetadata = input.metadata;
-    let cleanSourceTool = input.sourceTool
-      ? input.sourceTool.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 96)
-      : undefined;
+    let cleanSourceTool = input.sourceTool ? input.sourceTool.trim() : undefined;
     let redactedCount = 0;
 
     if (this.config.redactSecrets) {
@@ -113,8 +111,9 @@ export class MemoryEngine {
         redactedCount += sumRed.redactedCount;
       }
       if (cleanSourceTool) {
+        // Redact FULL sourceTool BEFORE truncating so secrets beyond char 96 cannot survive
         const toolRed = redactSecrets(cleanSourceTool);
-        cleanSourceTool = toolRed.text.replace(/[^a-zA-Z0-9_.:/-]/g, '_').slice(0, 96);
+        cleanSourceTool = toolRed.text;
         redactedCount += toolRed.redactedCount;
       }
       cleanTags = cleanTags.map((t) => {
@@ -130,6 +129,13 @@ export class MemoryEngine {
       if (cleanMetadata) {
         cleanMetadata = redactUnknown(cleanMetadata) as Record<string, unknown>;
       }
+    }
+
+    if (cleanSourceTool) {
+      cleanSourceTool = cleanSourceTool
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/[^a-zA-Z0-9_.:/-]/g, '_')
+        .slice(0, 96);
     }
 
     const title = cleanTitle || deriveTitle(cleanContent);
@@ -176,7 +182,7 @@ export class MemoryEngine {
           const mergedExtracted = extractEntitiesFromText(
             `${updatedTitle}\n${updatedContent}`,
             [...candidate.entities, ...cleanExplicitEntities],
-            input.sourceTool ?? candidate.sourceTool
+            cleanSourceTool ?? candidate.sourceTool
           );
           const updated: MemoryRecord = {
             ...candidate,
@@ -346,7 +352,12 @@ export class MemoryEngine {
           timelinePivotId: options.aroundId,
         };
       }
-      const chain = this.db.getTimelineAround(pivot, Math.ceil(limit / 2), Math.floor(limit / 2));
+      const chain = this.db.getTimelineAround(
+        pivot,
+        Math.ceil(limit / 2),
+        Math.floor(limit / 2),
+        branch
+      );
       this.db.touchMemories([pivot.id], now);
       const cards = chain.map((rec) =>
         this.toIndexCard(rec, rec.id === pivot.id ? 1.0 : 0.7, {
