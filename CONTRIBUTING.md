@@ -4,7 +4,7 @@ Thank you for your interest in making **MemoryLite** the fastest, safest local-f
 
 ## Prerequisites
 
-- **Node.js >= 22.13.0** (uses built-in `node:sqlite` WAL + FTS5; zero native C++ compilation required)
+- **Node.js >= 22.16.0** (uses built-in `node:sqlite` WAL + FTS5; zero native C++ compilation required)
 - **npm** (or pnpm)
 
 ## Local Development Workflow

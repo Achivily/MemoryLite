@@ -9,24 +9,12 @@
 <br/>
 
 <p>
-  <a href="https://github.com/Achivily/MemoryLite/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/Achivily/MemoryLite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status"/>
-  </a>
-  <a href="https://nodejs.org">
-    <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.13"/>
-  </a>
-  <a href="https://www.typescriptlang.org">
-    <img src="https://img.shields.io/badge/TypeScript-Strict%20ESM-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
-  </a>
-  <a href="docs/BENCHMARKS.md">
-    <img src="https://img.shields.io/badge/Context%20Saved-98%25-10b981?style=flat-square" alt="98% Context Saved"/>
-  </a>
-  <a href="#what-it-actually-does">
-    <img src="https://img.shields.io/badge/Storage-Local%20SQLite-0ea5e9?style=flat-square&logo=sqlite&logoColor=white" alt="Local SQLite"/>
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License"/>
-  </a>
+  <a href="https://github.com/Achivily/MemoryLite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Achivily/MemoryLite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status"/></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%3E%3D22.16-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.16"/></a>
+  <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/TypeScript-Strict%20ESM-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/></a>
+  <a href="docs/BENCHMARKS.md"><img src="https://img.shields.io/badge/Context%20Saved-98%25-10b981?style=flat-square" alt="98% Context Saved"/></a>
+  <a href="#what-it-actually-does"><img src="https://img.shields.io/badge/Storage-Local%20SQLite-0ea5e9?style=flat-square&logo=sqlite&logoColor=white" alt="Local SQLite"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License"/></a>
 </p>
 
 <p>
@@ -70,7 +58,7 @@ If you connect 5–10 MCP servers to Claude Code, Cursor, Windsurf, or Codex, tw
 
 ## Quick Start
 
-Requires **Node.js 22.13+** (uses Node's built-in `node:sqlite`, so `npm install` needs zero native compilers).
+Requires **Node.js 22.16+** (uses Node's built-in `node:sqlite` + FTS5, so `npm install` needs zero native compilers).
 
 ### 1. Install
 

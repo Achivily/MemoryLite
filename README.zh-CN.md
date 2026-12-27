@@ -9,24 +9,12 @@
 <br/>
 
 <p>
-  <a href="https://github.com/Achivily/MemoryLite/actions/workflows/ci.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/Achivily/MemoryLite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status"/>
-  </a>
-  <a href="https://nodejs.org">
-    <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.13"/>
-  </a>
-  <a href="https://www.typescriptlang.org">
-    <img src="https://img.shields.io/badge/TypeScript-Strict%20ESM-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/>
-  </a>
-  <a href="docs/BENCHMARKS.md">
-    <img src="https://img.shields.io/badge/%E4%B8%8A%E4%B8%8B%E6%96%87%E8%8A%82%E7%9C%81-98%25-10b981?style=flat-square" alt="上下文节省 98%"/>
-  </a>
-  <a href="#它具体帮你做什么">
-    <img src="https://img.shields.io/badge/%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-SQLite-0ea5e9?style=flat-square&logo=sqlite&logoColor=white" alt="本地 SQLite"/>
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License"/>
-  </a>
+  <a href="https://github.com/Achivily/MemoryLite/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Achivily/MemoryLite/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI Status"/></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-%3E%3D22.16-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.16"/></a>
+  <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/TypeScript-Strict%20ESM-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript"/></a>
+  <a href="docs/BENCHMARKS.md"><img src="https://img.shields.io/badge/%E4%B8%8A%E4%B8%8B%E6%96%87%E8%8A%82%E7%9C%81-98%25-10b981?style=flat-square" alt="上下文节省 98%"/></a>
+  <a href="#它具体帮你做什么"><img src="https://img.shields.io/badge/%E6%9C%AC%E5%9C%B0%E5%AD%98%E5%82%A8-SQLite-0ea5e9?style=flat-square&logo=sqlite&logoColor=white" alt="本地 SQLite"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License"/></a>
 </p>
 
 <p>
@@ -70,7 +58,7 @@
 
 ## 30 秒装好就能用
 
-唯一前提：**Node.js 22.13 及以上**（直接用 Node 自带的 SQLite，安装极快不报错）。
+唯一前提：**Node.js 22.16 及以上**（直接用 Node 自带的 SQLite + FTS5，安装极快不报错）。
 
 ### 第一步：下载并安装命令
 

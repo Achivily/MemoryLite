@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 220" width="880" height="220" role="img" aria-label="MemoryLite">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 216" width="880" height="216" role="img" aria-label="MemoryLite">
   <defs>
     <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#34d399"/>
       <stop offset="100%" stop-color="#06b6d4"/>
     </linearGradient>
     <linearGradient id="cardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#18181b"/>
-      <stop offset="100%" stop-color="#0f0f12"/>
+      <stop offset="0%" stop-color="#16161a"/>
+      <stop offset="100%" stop-color="#0d0d10"/>
     </linearGradient>
     <linearGradient id="strokeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#3f3f46" stop-opacity="0.9"/>
@@ -19,44 +19,35 @@
     </radialGradient>
   </defs>
 
-  <!-- Subtle dark card container -->
-  <rect x="8" y="8" width="864" height="204" rx="22" fill="url(#cardGrad)" stroke="url(#strokeGrad)" stroke-width="1.5"/>
+  <rect x="8" y="8" width="864" height="200" rx="22" fill="url(#cardGrad)" stroke="url(#strokeGrad)" stroke-width="1.5"/>
+  <circle cx="116" cy="108" r="88" fill="url(#glow)"/>
 
-  <!-- Soft ambient glow behind mark -->
-  <circle cx="176" cy="110" r="90" fill="url(#glow)"/>
-
-  <!-- Minimalist geometric grid dots (top-right subtle texture) -->
-  <g fill="#52525b" opacity="0.28">
-    <circle cx="760" cy="44" r="1.5"/><circle cx="780" cy="44" r="1.5"/><circle cx="800" cy="44" r="1.5"/><circle cx="820" cy="44" r="1.5"/>
-    <circle cx="760" cy="64" r="1.5"/><circle cx="780" cy="64" r="1.5"/><circle cx="800" cy="64" r="1.5"/><circle cx="820" cy="64" r="1.5"/>
-    <circle cx="760" cy="84" r="1.5"/><circle cx="780" cy="84" r="1.5"/><circle cx="800" cy="84" r="1.5"/><circle cx="820" cy="84" r="1.5"/>
-  </g>
-
-  <!-- Brand Mark: Precision layered memory prism + routing core -->
-  <g transform="translate(116, 50)">
+  <!-- Brand Mark -->
+  <g transform="translate(56, 48)">
     <rect x="0" y="0" width="120" height="120" rx="28" fill="#09090b" stroke="#27272a" stroke-width="1.5"/>
-    <!-- Bottom memory layer -->
     <path d="M28 76 L60 94 L92 76" fill="none" stroke="#3f3f46" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Middle memory layer -->
     <path d="M28 60 L60 78 L92 60" fill="none" stroke="#71717a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Top active proxy diamond -->
     <path d="M60 24 L92 42 L60 60 L28 42 Z" fill="url(#accentGrad)" fill-opacity="0.18" stroke="url(#accentGrad)" stroke-width="4.5" stroke-linejoin="round"/>
-    <!-- Center spark node -->
     <circle cx="60" cy="42" r="6" fill="#34d399"/>
   </g>
 
+  <!-- Top-right status pill (aligned with wordmark, never overlaps subtitle) -->
+  <rect x="698" y="54" width="132" height="28" rx="14" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-opacity="0.38" stroke-width="1"/>
+  <circle cx="715" cy="68" r="4" fill="#34d399"/>
+  <text x="727" y="72.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" fill="#6ee7b7">LOCAL-FIRST</text>
+
   <!-- Wordmark -->
-  <text x="272" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="60" font-weight="700" letter-spacing="-2.2" fill="#fafafa">
+  <text x="212" y="102" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-2" fill="#fafafa">
     Memory<tspan fill="url(#accentGrad)">Lite</tspan>
   </text>
 
-  <!-- Clean human tagline -->
-  <text x="274" y="146" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="400" letter-spacing="-0.2" fill="#a1a1aa">
-    One local MCP gateway. Load tools on demand. Never lose project memory.
+  <!-- Tagline (fits comfortably inside 616px right zone) -->
+  <text x="214" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" fill="#a1a1aa">
+    One local MCP gateway — load tools on demand, never lose project memory.
   </text>
 
-  <!-- Crisp corner pill -->
-  <rect x="708" y="148" width="132" height="28" rx="14" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-opacity="0.35" stroke-width="1"/>
-  <circle cx="725" cy="162" r="4" fill="#34d399"/>
-  <text x="737" y="166.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600" fill="#6ee7b7">LOCAL-FIRST</text>
+  <!-- Subtle bottom metadata line -->
+  <text x="214" y="168" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" fill="#71717a">
+    Zero Cloud  ·  Built-in SQLite FTS5  ·  98% Less MCP Context  ·  &lt;3.5 ms Recall
+  </text>
 </svg>
