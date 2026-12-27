@@ -1,0 +1,68 @@
+{
+  "name": "memorylite",
+  "version": "1.0.0",
+  "description": "Local-first progressive MCP proxy and zero-amnesia memory engine for AI coding agents. Cut MCP context token tax by 95%+ while automatically recalling project memory.",
+  "type": "module",
+  "bin": {
+    "memorylite": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-proxy",
+    "ai-coding-agent",
+    "memory",
+    "local-first",
+    "sqlite",
+    "fts5",
+    "progressive-disclosure",
+    "context-window",
+    "claude-code",
+    "cursor",
+    "codex"
+  ],
+  "author": "VeyFlux <Achivily@users.noreply.github.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Achivily/MemoryLite.git"
+  },
+  "homepage": "https://github.com/Achivily/MemoryLite#readme",
+  "bugs": {
+    "url": "https://github.com/Achivily/MemoryLite/issues"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('node:fs'); fs.chmodSync('dist/cli.js', 0o755);\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "bench": "npm run build && node benchmarks/run-bench.ts",
+    "start": "node dist/cli.js serve"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}
